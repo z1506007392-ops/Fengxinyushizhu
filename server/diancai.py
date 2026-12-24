@@ -13,22 +13,28 @@
   diancai.py mail-status      邮件开没开、有没有卡住
   diancai.py mail-retry       没发出去的马上再试
   diancai.py mail-off         关掉邮件，删掉存着的密钥
+  diancai.py door-setup       给网站设一个进门密码，或者换一个（要人亲手输入）
+  diancai.py door-off         去掉进门密码
 
 配置文件默认是 /etc/diancai/config.json，可用环境变量 DIANCAI_CONFIG 换。
 口令只存 SHA-256，原文只在生成时打印一次。日志里不写口令、邮箱和密钥，也不写点了什么。
-邮件的配置单独放在旁边的 mail.json，只有 root 和这个服务读得到。
+邮件的配置单独放在旁边的 mail.json，进门密码的放在 door.json，只有 root 和这个服务读得到。
+进门密码也不存原文，只存加盐的 scrypt。输对的人会拿到一条点菜口令，换密码时它跟着换。
 """
-import collections, datetime, hashlib, hmac, html, http.client, json, os, re, secrets, socket, sqlite3, ssl, sys, threading, time
+import collections, datetime, hashlib, hmac, html, http.client, json, os, re, secrets, socket, sqlite3, ssl, sys, threading, time, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "2"
+VERSION = "3"
 CONFIG = os.environ.get("DIANCAI_CONFIG", "/etc/diancai/config.json")
 MAX_BODY = 16 * 1024          # 一张单子最多 16 KB
 MAX_ROWS = 20000              # 整个库最多这么多张单子
 MAX_DEVICES_PER_DAY = 10
 KEEP_BACKUPS = 30
 MAIL_CONFIG = os.path.join(os.path.dirname(CONFIG), "mail.json")
+DOOR_CONFIG = os.path.join(os.path.dirname(CONFIG), "door.json")
+DOOR_WRONG_PER_IP = 8         # 同一个地方，十分钟里最多错这么多次
+DOOR_WRONG_ALL = 30           # 所有地方加起来，一小时里最多错这么多次
 MAIL_API = "https://api.resend.com"
 MAIL_FIRST_WAIT = 15          # 第一次收到，等这么多秒再发，马上又改的就合成一封
 MAIL_CHANGE_WAIT = 120        # 改过的单子，停下来两分钟不改了再发
@@ -146,6 +152,30 @@ def is_empty(body):
     return not body["items"] and not body["more"] and not body["memo"]
 
 
+# ---------------------------------------------------------------- 进门密码
+
+def load_door():
+    """没设密码返回 None，网站就照常开着。"""
+    try:
+        with open(DOOR_CONFIG, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if all(isinstance(d.get(k), str) and d[k] for k in ("salt", "hash", "pass")) else None
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        print("door: config unreadable", file=sys.stderr, flush=True)
+        return None
+
+
+def plain(word):
+    """手机输入法会带出全角、大写和空格，这些都不算错。"""
+    return "".join(unicodedata.normalize("NFKC", word).casefold().split())
+
+
+def stretch(word, salt):
+    return hashlib.scrypt(plain(word).encode("utf-8", "replace"), salt=bytes.fromhex(salt), n=2 ** 14, r=8, p=1).hex()
+
+
 # ---------------------------------------------------------------- 下单邮件
 
 def load_mail():
@@ -161,21 +191,22 @@ def load_mail():
         return None
 
 
-def save_mail(m):
+def save_private(path, obj):
+    """写一个只有 root 和这个服务读得到的文件。先写临时文件，再整个换上去。"""
     st = os.stat(CONFIG)
-    tmp = MAIL_CONFIG + ".tmp"
+    tmp = path + ".tmp"
     if os.path.lexists(tmp):
         os.remove(tmp)
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(m, f, ensure_ascii=False, indent=2)
+        json.dump(obj, f, ensure_ascii=False, indent=2)
         f.write("\n")
         f.flush()
         os.fsync(f.fileno())
         if os.geteuid() == 0:
             os.fchown(f.fileno(), 0, st.st_gid)
         os.fchmod(f.fileno(), 0o640)
-    os.replace(tmp, MAIL_CONFIG)
+    os.replace(tmp, path)
 
 
 def changes(old, new):
@@ -427,6 +458,10 @@ class Limiter:
             del self.hits[key]
         return self.hits.get(key)
 
+    def full(self, key):
+        with self.lock:
+            return len(self._trim(key, time.monotonic()) or ()) >= self.n
+
     def hit(self, key):
         now = time.monotonic()
         with self.lock:
@@ -456,6 +491,8 @@ class Server(ThreadingHTTPServer):
         self.origins = set(cfg["origins"])
         self.per_ip = Limiter(int(cfg.get("rate_per_minute", 60)), 60)
         self.wrong = Limiter(int(cfg.get("wrong_codes_per_10min", 20)), 600)
+        self.door_ip, self.door_all = Limiter(DOOR_WRONG_PER_IP, 600), Limiter(DOOR_WRONG_ALL, 3600)
+        self.door_lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(32)
         self.write_lock = threading.Lock()
         super().__init__((cfg.get("host", "127.0.0.1"), int(cfg["port"])), Handler)
@@ -520,16 +557,20 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
         path = urlsplit(self.path).path
         if path != "/health" or status != 200:
-            safe = path if path in ("/health", "/v1/check", "/v1/orders") else "other"
+            safe = path if path in ("/health", "/v1/check", "/v1/orders", "/v1/door") else "other"
             print("%s %s %s" % (self.command, safe, status), flush=True)
 
     def role(self):
         h = self.headers.get("Authorization") or ""
         if h.startswith("Bearer ") and len(h) < 300:
-            got = digest(h[7:].strip())
+            code = h[7:].strip()
+            got = digest(code)
             for role in ("write", "view"):
                 if hmac.compare_digest(got, self.server.cfg["codes"][role]):
                     return role
+            door = load_door()
+            if door and hmac.compare_digest(got, digest(door["pass"])):      # 输对密码进来的，和点菜链接一样
+                return "write"
         if not self.server.wrong.hit(self.ip()):
             raise Bad(429, "slow_down")
         raise Bad(401, "wrong_code")
@@ -547,13 +588,17 @@ class Handler(BaseHTTPRequestHandler):
             if origin is not None and origin not in self.server.origins:
                 raise Bad(403, "origin")
             if self.command == "OPTIONS":
-                return self.send(204, None, (("Access-Control-Allow-Methods", "GET, PUT, OPTIONS"),
+                return self.send(204, None, (("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS"),
                                              ("Access-Control-Allow-Headers", "Authorization, Content-Type"),
                                              ("Access-Control-Max-Age", "7200")))
             if not self.server.per_ip.hit(self.ip()):
                 raise Bad(429, "slow_down")
             if u.path == "/v1/check" and self.command == "GET":
                 return self.send(200, {"ok": True, "role": self.role()})
+            if u.path == "/v1/door" and self.command == "GET":
+                return self.send(200, {"ok": True, "on": load_door() is not None})
+            if u.path == "/v1/door" and self.command == "POST":
+                return self.knock(length)
             if u.path == "/v1/orders" and self.command == "PUT":
                 if self.role() != "write":
                     raise Bad(403, "view_only")
@@ -581,6 +626,31 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             db.close()
         self.send(200, {"ok": True, "version": VERSION})
+
+    def knock(self, length):
+        """核对进门密码。对了就给一条点菜口令，网页记住它，以后不用再输。"""
+        if self.headers.get("Transfer-Encoding") or not (length or "").isdigit():
+            raise Bad(411, "length_required")
+        if int(length) > 2048:
+            raise Bad(413, "too_big")
+        try:
+            word = json.loads(self.rfile.read(int(length)).decode("utf-8")).get("password")
+        except (ValueError, AttributeError, RecursionError):
+            raise Bad(400, "bad_json")
+        if not isinstance(word, str) or not plain(word) or len(word) > 200:
+            raise Bad(400, "bad_text")
+        door = load_door()
+        if not door:
+            raise Bad(409, "no_door")
+        s, ip = self.server, self.ip()
+        with s.door_lock:      # 一次只算一个，省内存，也免得同时猜很多次
+            if s.door_ip.full(ip) or s.door_all.full(""):
+                raise Bad(429, "slow_down")
+            if not hmac.compare_digest(stretch(word, door["salt"]), door["hash"]):
+                s.door_ip.hit(ip)
+                s.door_all.hit("")
+                raise Bad(403, "wrong_password")
+        self.send(200, {"ok": True, "code": door["pass"]})
 
     def put(self, length):
         if self.headers.get("Transfer-Encoding") or not (length or "").isdigit():
@@ -718,10 +788,7 @@ def ask_mail(cfg):
             break
         print("   这不像邮箱地址，再填一次。")
     while True:
-        try:
-            key = getpass.getpass("2. 粘贴 Resend 的密钥（re_ 开头。粘贴后屏幕上什么都不显示，直接按回车）：")
-        except getpass.GetPassWarning:
-            raise SystemExit("这个终端没法隐藏输入，没有继续。换一个普通的终端窗口再来。")
+        key = hidden(getpass, "2. 粘贴 Resend 的密钥（re_ 开头。粘贴后屏幕上什么都不显示，直接按回车）：")
         key = "".join(key.split())
         if re.fullmatch(r"re_[A-Za-z0-9_-]{8,200}", key):
             break
@@ -738,8 +805,37 @@ def ask_mail(cfg):
     if (status, name) != (401, "restricted_api_key"):
         raise SystemExit("Resend 不认这把密钥，什么都没存。看看是不是没复制全。" if status in (400, 401, 403)
                          else "Resend 现在没有正常回应（%d），什么都没存。过一会儿再试。" % status)
-    save_mail(m)
+    save_private(MAIL_CONFIG, m)
     print("\n存好了，只有这台服务器读得到。")
+
+
+def hidden(getpass, prompt):
+    try:
+        return getpass.getpass(prompt)
+    except getpass.GetPassWarning:
+        raise SystemExit("这个终端没法隐藏输入，没有继续。换一个普通的终端窗口再来。")
+
+
+def ask_door():
+    import getpass, warnings
+    if not sys.stdin.isatty():
+        raise SystemExit("这一步要人亲手输入：自己登录服务器，在终端里运行 sudo diancai door-setup")
+    warnings.simplefilter("error", getpass.GetPassWarning)
+    print("给网站设进门密码，长短随意，中文也行，大小写和空格不计较。\n输入时屏幕上什么都不显示，是正常的，输完按回车。\n")
+    while True:
+        p = plain(hidden(getpass, "想好的密码："))
+        if not p:
+            print("   没收到字，再输一次。\n")
+        elif any(0xD800 <= ord(c) <= 0xDFFF or not c.isprintable() for c in p):
+            print("   里面有认不出来的字，再输一次。\n")
+        elif len(p) > 60:
+            print("   太长了，60 个字以内，再输一次。\n")
+        else:
+            break
+    had, salt = load_door() is not None, secrets.token_hex(16)
+    save_private(DOOR_CONFIG, {"salt": salt, "hash": stretch(p, salt), "pass": secrets.token_urlsafe(24)})
+    print("\n设好了，一共 %d 个字，马上生效。" % len(p) + ("用旧密码进来过的手机，要用新密码再输一次。" if had else ""))
+    print("点菜链接不受影响，打开就能进，不用输密码。")
 
 
 def main(a):
@@ -750,7 +846,8 @@ def main(a):
     if cmd == "check" and len(a) == 2:
         return check(a[1])
     if cmd not in ("serve", "init", "new-code", "backup", "export",
-                   "mail-setup", "mail-test", "mail-status", "mail-retry", "mail-clear", "mail-off"):
+                   "mail-setup", "mail-test", "mail-status", "mail-retry", "mail-clear", "mail-off",
+                   "door-setup", "door-off", "door-status"):
         raise SystemExit(__doc__)
     cfg = load_config()
     if cmd == "serve":
@@ -779,6 +876,14 @@ def main(a):
         show_link(cfg, a[1], new_code(cfg, a[1]))
     elif cmd == "backup":
         backup(cfg)
+    elif cmd == "door-setup":
+        ask_door()
+    elif cmd == "door-off":
+        if os.path.exists(DOOR_CONFIG):
+            os.remove(DOOR_CONFIG)
+        print("进门密码去掉了，谁打开网站都能进。输密码进来过的手机，要用点菜链接打开一次才能再「发出去」。")
+    elif cmd == "door-status":
+        print("进门密码：" + ("开着，换密码用 sudo diancai door-setup" if load_door() else "没设，要设就运行 sudo diancai door-setup"))
     elif cmd == "mail-setup":
         ask_mail(cfg)
     elif cmd == "mail-test":
@@ -823,5 +928,6 @@ def main(a):
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
-    except KeyboardInterrupt:
-        pass
+    except (KeyboardInterrupt, EOFError):
+        print("\n停了，什么都没改。", file=sys.stderr)
+        sys.exit(130)

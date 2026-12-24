@@ -9,6 +9,7 @@
 | `orders/` | 查看每天点了什么（要查看口令） |
 | `games/` | 小游戏列表，新游戏加在文件里标明的位置 |
 | `config.js` | 点菜单发到哪台服务器，只有一行 |
+| `door.js` | 进门密码的那扇门，密码不在里面 |
 | `server/` | 存点菜记录的后端 |
 | `CNAME` | 自定义域名，**不要删改** |
 
@@ -39,7 +40,7 @@
 | 路径 | 内容 |
 | --- | --- |
 | `/opt/diancai/` | 程序（保留旧版本）和它自己的 Caddy |
-| `/etc/diancai/` | 配置。口令只存 SHA-256，没有原文。开了邮件会多一个 `mail.json`，只有 root 和这个服务读得到 |
+| `/etc/diancai/` | 配置。口令只存 SHA-256，没有原文。开了邮件会多一个 `mail.json`，设了进门密码会多一个 `door.json`，只有 root 和这个服务读得到 |
 | `/var/lib/diancai/` | `orders.db` 和 `backups/` |
 | `/var/lib/diancai-https/` | 证书（只有 A 有） |
 | `/usr/local/bin/diancai` | 日常命令 |
@@ -238,6 +239,44 @@ sudo diancai mail-off      # 关掉邮件，删掉存着的邮箱和密钥；点
 
 ---
 
+# 进门密码
+
+设了以后，第一次打开首页、菜谱、小游戏列表、点心滚滚、果汁分分瓶、叠叠针线盒，都要先输密码。输对一次，这个浏览器就记住，也能直接按「发出去」，不用再靠点菜链接。
+
+## 更新并设密码：一行命令
+
+由用户自己登录服务器，在普通终端里粘贴（不要在 Claude Code 里面跑，密码不能让它看到）：
+
+```bash
+d=$(mktemp -d) && git clone -q --depth 1 https://github.com/z1506007392-ops/Fengxinyushizhu.git "$d" && sudo bash "$d/server/up.sh"
+```
+
+它先备份、更新后端，然后问一次密码。最后说「全部做好了，网站已经锁上」才算成功。只重启 `diancai` 这一个服务；单子、邮件设置和两条链接都不变，Caddy 或 Nginx 不用动。新版起不来会自动换回去。再跑一次就是换密码。
+
+已经是新版的话，也可以只用这两条：
+
+```bash
+sudo diancai door-setup    # 设密码或换密码，马上生效
+sudo diancai door-off      # 去掉密码，谁都能打开
+```
+
+## 怎么算
+
+- 不分大小写，空格、全角半角不计较，中文也行。
+- 发给点菜人的链接照旧能用，打开就能进，不问密码。用它记住过的浏览器也不会被拦。
+- 换密码以后，用旧密码进来过的浏览器要重新输；用点菜链接进来的不受影响。
+- 查看页一直用自己的查看链接，进门密码打不开它。
+- 没设密码，网站就照常开着。服务器连不上时，进过门的照样能玩、能点、能复制；从没来过的浏览器问不到有没有密码，会直接放进去。
+- `yarn/` 没有装这扇门，知道地址就能直接打开。
+
+## 能挡住什么
+
+密码由服务器核对。同一个地方十分钟里错 8 次、所有地方一小时里一共错 30 次，就先不让再试。服务器上只存加盐的 scrypt，放在 `/etc/diancai/door.json`，只有 root 和这个服务读得到。没有密码也没有链接的人，看不到也发不了点菜单。
+
+它挡的是随手打开网站的人。页面、菜谱和游戏的源码都在这个公开仓库里，懂行的人不进门也看得到，所以别在页面里放私密的东西。
+
+---
+
 ## 平时用的命令
 
 ```bash
@@ -248,7 +287,8 @@ sudo diancai restore 备份文件   # 恢复；恢复前的数据会另外留一
 sudo diancai export            # 把全部记录打印成 JSON
 sudo diancai new-code write    # 换点菜链接，旧的马上失效
 sudo diancai new-code view     # 换查看链接，旧的马上失效
-sudo diancai mail-test         # 试一下邮件（还有 mail-setup、mail-off，见上一节）
+sudo diancai mail-test         # 试一下邮件（还有 mail-setup、mail-off）
+sudo diancai door-setup        # 设或换进门密码（door-off 是去掉）
 sudo diancai rollback          # 程序换回上一版，数据不动
 sudo diancai uninstall         # 停掉并移除服务，程序和数据都留着
 ```
@@ -301,7 +341,7 @@ sudo journalctl -u diancai-backup -n 20 --no-pager   # 备份
 
    旧机器是 B、新机器是 A 的话，加 `--https caddy`，反过来加 `--https proxy`。
 3. 请用户把 `api` 的 DNS 改到新机器，用 `sudo diancai status` 看外面通不通。没有解析过来之前，证书申请不下来。
-4. 下单邮件的设置不会跟着搬，在新机器上请用户再运行一次 `sudo diancai mail-setup`，旧机器上 `sudo diancai mail-off`。
+4. 下单邮件和进门密码不会跟着搬，在新机器上请用户再运行一次 `sudo diancai mail-setup` 和 `sudo diancai door-setup`，旧机器上 `sudo diancai mail-off`。
 5. 新机器收得到单子以后，再在旧机器上 `sudo diancai uninstall`。
 
 搬到中国大陆的服务器，域名要先备案，不然 80 和 443 会被拦。那边下载 Caddy 可能很慢，提前准备好压缩包用 `--caddy-file`。
@@ -312,6 +352,8 @@ sudo journalctl -u diancai-backup -n 20 --no-pager   # 备份
 | --- | --- | --- |
 | `GET /health` | 不用 | 健康检查 |
 | `GET /v1/check` | 任一 | 看口令是哪一种 |
+| `GET /v1/door` | 不用 | 有没有设进门密码 |
+| `POST /v1/door` | 不用 | 核对进门密码，对了就给一条点菜口令 |
 | `PUT /v1/orders` | 点菜 | 存当天的整张单子。同一天、同一个浏览器只有一份，重发不会变成两份。点过以后再交一张空的，就是不点了 |
 | `GET /v1/orders?before=日期` | 查看 | 一次 30 天，往前翻 |
 
