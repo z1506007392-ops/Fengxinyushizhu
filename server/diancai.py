@@ -8,20 +8,34 @@
   diancai.py backup           备份一次，并删掉过老的备份
   diancai.py check 文件       检查一个备份文件是不是完好
   diancai.py export           把全部记录以 JSON 打印出来
+  diancai.py mail-setup       开启下单邮件：问收信邮箱和密钥（要人亲手输入）
+  diancai.py mail-test        发一封测试邮件
+  diancai.py mail-status      邮件开没开、有没有卡住
+  diancai.py mail-retry       没发出去的马上再试
+  diancai.py mail-off         关掉邮件，删掉存着的密钥
 
 配置文件默认是 /etc/diancai/config.json，可用环境变量 DIANCAI_CONFIG 换。
-口令只存 SHA-256，原文只在生成时打印一次。日志里不写口令，也不写点了什么。
+口令只存 SHA-256，原文只在生成时打印一次。日志里不写口令、邮箱和密钥，也不写点了什么。
+邮件的配置单独放在旁边的 mail.json，只有 root 和这个服务读得到。
 """
-import collections, datetime, hashlib, hmac, json, os, re, secrets, socket, sqlite3, sys, threading, time
+import collections, datetime, hashlib, hmac, html, http.client, json, os, re, secrets, socket, sqlite3, ssl, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "1"
+VERSION = "2"
 CONFIG = os.environ.get("DIANCAI_CONFIG", "/etc/diancai/config.json")
 MAX_BODY = 16 * 1024          # 一张单子最多 16 KB
 MAX_ROWS = 20000              # 整个库最多这么多张单子
 MAX_DEVICES_PER_DAY = 10
 KEEP_BACKUPS = 30
+MAIL_CONFIG = os.path.join(os.path.dirname(CONFIG), "mail.json")
+MAIL_API = "https://api.resend.com"
+MAIL_FIRST_WAIT = 15          # 第一次收到，等这么多秒再发，马上又改的就合成一封
+MAIL_CHANGE_WAIT = 120        # 改过的单子，停下来两分钟不改了再发
+MAIL_CHANGE_MAX = 600         # 一直在改，最多攒十分钟
+MAIL_RETRY = (60, 120, 300, 600, 1800, 3600)
+MAIL_GIVE_UP = 7 * 86400      # 七天还发不出去就不再试，单子在查看页里还有
+MAIL_PER_DAY = 20             # 24 小时最多这么多封，免得把发信服务的额度占光
 DAY = re.compile(r"\d{4}-\d\d-\d\d")
 DEVICE = re.compile(r"[a-z0-9]{12,32}")
 
@@ -30,7 +44,15 @@ CREATE TABLE IF NOT EXISTS orders(
   day TEXT NOT NULL, device TEXT NOT NULL, rev INTEGER NOT NULL,
   body TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL,
   PRIMARY KEY(day, device));
+CREATE TABLE IF NOT EXISTS mail(
+  day TEXT NOT NULL, device TEXT NOT NULL,
+  sent TEXT,
+  due INTEGER, since INTEGER, tries INTEGER NOT NULL DEFAULT 0, error TEXT, refused INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(day, device));
+CREATE TABLE IF NOT EXISTS mail_log(at INTEGER NOT NULL);
 """
+# mail 一行对应一张单子：sent 是上次发出去的内容，due 是下次该发的时间（空的就是没有要发的），
+# refused 是被明确拒收过几次
 
 
 def load_config():
@@ -117,9 +139,275 @@ def parse_order(raw):
             raise Bad(400, "bad_items")
         clean.append({"id": text(it.get("id"), 40), "name": name, "note": text(it.get("note"), 200)})
     body = {"meal": text(o.get("meal"), 10), "items": clean, "more": text(o.get("more"), 200), "memo": text(o.get("memo"), 300)}
-    if not clean and not body["more"] and not body["memo"]:
-        raise Bad(400, "empty")
     return day, device, rev, body
+
+
+def is_empty(body):
+    return not body["items"] and not body["more"] and not body["memo"]
+
+
+# ---------------------------------------------------------------- 下单邮件
+
+def load_mail():
+    """没开邮件返回 None。配置坏了也当没开，但会在日志里说一声。"""
+    try:
+        with open(MAIL_CONFIG, encoding="utf-8") as f:
+            m = json.load(f)
+        return m if all(isinstance(m.get(k), str) and m[k] for k in ("from", "to", "key")) else None
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        print("mail: config unreadable", file=sys.stderr, flush=True)
+        return None
+
+
+def save_mail(m):
+    st = os.stat(CONFIG)
+    tmp = MAIL_CONFIG + ".tmp"
+    if os.path.lexists(tmp):
+        os.remove(tmp)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(m, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+        if os.geteuid() == 0:
+            os.fchown(f.fileno(), 0, st.st_gid)
+        os.fchmod(f.fileno(), 0o640)
+    os.replace(tmp, MAIL_CONFIG)
+
+
+def changes(old, new):
+    """两张单子差在哪，一条一句。只是换了顺序就算没改。"""
+    a = {(i["id"], i["name"]): i["note"] for i in old["items"]}
+    b = {(i["id"], i["name"]): i["note"] for i in new["items"]}
+    out = []
+    plus, minus = [k[1] for k in b if k not in a], [k[1] for k in a if k not in b]
+    if plus:
+        out.append("加了" + "、".join(plus))
+    if minus:
+        out.append("去掉了" + "、".join(minus))
+    for k in b:
+        if k in a and a[k] != b[k]:
+            out.append("%s的口味改成：%s" % (k[1], b[k] or "没要求"))
+    if old["meal"] != new["meal"]:
+        out.append("改成%s" % new["meal"] if new["meal"] else "不写哪一顿了")
+    for k, label in (("more", "还想吃"), ("memo", "备注")):
+        if old[k] != new[k]:
+            out.append("%s改成：%s" % (label, new[k]) if new[k] else "%s删掉了" % label)
+    return out
+
+
+def one_line(s, limit):
+    s = " ".join("".join(c if c.isprintable() else " " for c in s).split())
+    return s if len(s) <= limit else s[:limit - 1] + "…"
+
+
+def compose(cfg, day, body, updated, before, twin):
+    """把单子写成一封信：标题、纯文字、网页格式。同样的单子每次写出来都一字不差。"""
+    d = datetime.date.fromisoformat(day)
+    when = "%d月%d日 周%s" % (d.month, d.day, "一二三四五六日"[d.weekday()])
+    head = when + (" " + body["meal"] if body["meal"] else "")
+    items, diff = body["items"], changes(before, body) if before else []
+    if is_empty(body):
+        subject, title = "不点了：" + when, when + "不点了"
+    else:
+        names = "、".join(i["name"] for i in items[:4]) + ("等 %d 道" % len(items) if len(items) > 4 else "")
+        subject = "点菜单：%s，%s" % (head, names or "写了想吃的") if not before else "点菜单改了：%s，%s" % (head, "，".join(diff))
+        title = "%s，%s" % (head, "%d 道菜" % len(items) if items else "没选菜，写了要求")
+    t = datetime.datetime.fromtimestamp(updated / 1000, datetime.timezone(datetime.timedelta(hours=8)))
+    got = "收到时间：%d月%d日 %02d:%02d（北京时间）" % (t.month, t.day, t.hour, t.minute)
+    notes = [(label, body[k]) for k, label in (("more", "还想吃"), ("memo", "备注")) if body[k]]
+    site = cfg["site"].rstrip("/")
+    also = "这天还有另一张单子，是在另一个浏览器里点的，查看页里能看到。" if twin else ""
+
+    lines = [title, ""]
+    if diff and not is_empty(body):
+        lines += ["这次改了："] + ["- " + x for x in diff] + ["", "现在的整张单子："]
+    lines += ["%d. %s%s" % (n, i["name"], "（%s）" % i["note"] if i["note"] else "") for n, i in enumerate(items, 1)]
+    lines += ([""] if notes else []) + ["%s：%s" % x for x in notes]
+    lines += ([""] if items or notes else []) + ([also] if also else []) + [got, "全部记录：%s/orders/" % site]
+
+    e = lambda s: html.escape(s).replace("\n", "<br>")
+    h = ['<div style="max-width:480px;font:16px/1.6 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;color:#33264a">',
+         '<h2 style="font-size:20px;margin:0 0 12px;color:#b3281e">%s</h2>' % e(title)]
+    if diff and not is_empty(body):
+        h.append('<div style="background:#fff3cd;padding:8px 12px;margin:0 0 12px"><b>这次改了</b><br>%s</div>' % "<br>".join(e(x) for x in diff))
+    if items:
+        h.append('<ol style="margin:0 0 12px;padding-left:24px">')
+        for i in items:
+            name = "<b>%s</b>" % e(i["name"])
+            if re.fullmatch(r"[a-z][a-z-]{2,38}", i["id"]):
+                name += ' <a href="%s/menu/#dish/%s" style="font-size:14px">做法</a>' % (e(site), i["id"])
+            h.append('<li style="margin:4px 0">%s%s</li>' % (name, "<br>" + e(i["note"]) if i["note"] else ""))
+        h.append("</ol>")
+    h += ['<p style="margin:0 0 8px"><b>%s：</b>%s</p>' % (a, e(b)) for a, b in notes]
+    h.append('<p style="margin:16px 0 0;font-size:14px;color:#6b6078">%s%s<br><a href="%s/orders/">全部记录</a></p></div>'
+             % (e(also) + "<br>" if also else "", e(got), e(site)))
+    return one_line(subject, 90), "\n".join(lines) + "\n", "\n".join(h) + "\n"
+
+
+def mail_call(m, method, path, payload=None, key=None):
+    """问一次发信服务，返回（状态码，错误名，错误说明）。不跟着跳转，密钥只会给这一个地址。"""
+    base = urlsplit(m.get("api") or MAIL_API)
+    if base.scheme == "https":
+        c = http.client.HTTPSConnection(base.hostname, base.port, timeout=20, context=ssl.create_default_context())
+    elif base.hostname == "127.0.0.1":      # 只给本机测试用
+        c = http.client.HTTPConnection(base.hostname, base.port, timeout=20)
+    else:
+        raise ValueError("mail api must be https")
+    headers = {"Authorization": "Bearer " + m["key"], "User-Agent": "diancai/" + VERSION, "Accept": "application/json"}
+    data = None
+    if payload is not None:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+        headers["Idempotency-Key"] = key
+    try:
+        c.request(method, path, body=data, headers=headers)
+        r = c.getresponse()
+        raw = r.read(65536)
+    finally:
+        c.close()
+    try:
+        j = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        j = {}
+    j = j if isinstance(j, dict) else {}
+    return r.status, str(j.get("name") or ""), str(j.get("message") or "")
+
+
+MAIL_WORDS = {
+    "key": "发信密钥不对，或者已经删掉了。去 Resend 新建一把，再运行一次 sudo diancai mail-setup",
+    "domain": "发信的域名在 Resend 里还没显示 Verified，或者这把密钥没限到这个域名。弄好以后运行 sudo diancai mail-test",
+    "quota": "Resend 今天或这个月的额度用完了，会自动再试",
+    "refused": "Resend 不收这封信，多半是收信邮箱写错了，再运行一次 sudo diancai mail-setup",
+    "network": "连不上 Resend，会自动再试",
+}
+
+
+def deliver(m, subject, text_, html_, key):
+    """发一封。成了返回 None，不成返回原因（MAIL_WORDS 里的一种）。"""
+    try:
+        status, name, msg = mail_call(m, "POST", "/emails", {
+            "from": "点菜单 <%s>" % m["from"], "to": [m["to"]], "subject": subject, "text": text_, "html": html_}, key)
+    except (OSError, http.client.HTTPException, ValueError):
+        return "network"
+    if 200 <= status < 300:
+        return None
+    if status == 401 or "api key is invalid" in msg.lower() or name in ("missing_api_key", "restricted_api_key", "suspended_api_key"):
+        return "key"
+    if status == 403:
+        return "domain"
+    if status == 429 and "quota" in name:
+        return "quota"
+    if status in (408, 409, 429) or status >= 500:
+        return "network"
+    return "refused"
+
+
+def queue_mail(db, day, device, data, now):
+    """单子存好以后，记下要不要发信、什么时候发。和存单在同一个事务里。"""
+    row = db.execute("SELECT sent, due, since, tries FROM mail WHERE day=? AND device=?", (day, device)).fetchone()
+    if row is None:
+        db.execute("INSERT INTO mail(day, device, due, since) VALUES(?,?,?,?)", (day, device, now + MAIL_FIRST_WAIT * 1000, now))
+        return
+    sent, due, since, tries = row
+    if sent is not None and not changes(json.loads(sent), json.loads(data)):      # 又改回和上一封一样
+        db.execute("UPDATE mail SET due=NULL, since=NULL, tries=0, error=NULL WHERE day=? AND device=?", (day, device))
+        return
+    since = since or now
+    if tries and due is not None:
+        return      # 正在发，或者在等重试：到时候发的就是最新的内容
+    if sent is None:
+        due = min(due or now + MAIL_FIRST_WAIT * 1000, since + MAIL_FIRST_WAIT * 1000)
+    else:
+        due = min(now + MAIL_CHANGE_WAIT * 1000, since + MAIL_CHANGE_MAX * 1000)
+    db.execute("UPDATE mail SET due=?, since=?, tries=0 WHERE day=? AND device=?", (due, since, day, device))
+
+
+class Mailer(threading.Thread):
+    """单独一个线程发信。它怎么出错都不影响存单；要发的都记在库里，重启后接着发。"""
+
+    def __init__(self, server):
+        super().__init__(daemon=True)
+        self.server, self.wake = server, threading.Event()
+
+    def run(self):
+        while True:
+            try:
+                wait = self.step()
+            except Exception as e:
+                print("mail: %s" % type(e).__name__, file=sys.stderr, flush=True)
+                wait = 60
+            self.wake.wait(max(0.2, wait))
+            self.wake.clear()
+
+    def transaction(self, work):
+        with self.server.write_lock:
+            db = connect(self.server.cfg)
+            try:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    out = work(db)
+                except BaseException:
+                    db.execute("ROLLBACK")
+                    raise
+                db.execute("COMMIT")
+                return out
+            finally:
+                db.close()
+
+    def claim(self, db):
+        """挑一封到时间的，先记下「试过一次、下次什么时候再试」，再去发。"""
+        now = int(time.time() * 1000)
+        if db.execute("UPDATE mail SET due=NULL, since=NULL, tries=0, error='gave_up' WHERE due IS NOT NULL AND since<?",
+                      (now - MAIL_GIVE_UP * 1000,)).rowcount:
+            print("mail: gave up after 7 days", flush=True)
+        row = db.execute("SELECT m.day, m.device, m.sent, m.due, m.tries, o.rev, o.body, o.updated, m.refused FROM mail m JOIN orders o "
+                         "ON o.day=m.day AND o.device=m.device WHERE m.due IS NOT NULL ORDER BY m.due LIMIT 1").fetchone()
+        if row is None:
+            return 30, None
+        if row[3] > now:
+            return min(30, (row[3] - now) / 1000), None
+        db.execute("DELETE FROM mail_log WHERE at<?", (now - 86400000,))
+        if db.execute("SELECT COUNT(*) FROM mail_log").fetchone()[0] >= int(self.server.cfg.get("mail_per_day", MAIL_PER_DAY)):
+            return 60, None
+        day, device, tries = row[0], row[1], row[4] + 1
+        db.execute("UPDATE mail SET tries=?, due=? WHERE day=? AND device=?",
+                   (tries, now + MAIL_RETRY[min(tries, len(MAIL_RETRY)) - 1] * 1000, day, device))
+        twin = db.execute("SELECT 1 FROM orders WHERE day=? AND device<>? LIMIT 1", (day, device)).fetchone() is not None
+        return 0, (day, device, row[2], row[5], row[6], row[7], twin, row[8])
+
+    def finish(self, db, day, device, body, error):
+        now = int(time.time() * 1000)
+        if error:
+            db.execute("UPDATE mail SET error=? WHERE day=? AND device=?", (error, day, device))
+            if error != "network":      # 明确没发成，要人来修的：隔久一点再试，并且换一把钥匙，免得对方照旧回上次的结果
+                wait = 600 if error == "domain" else MAIL_RETRY[-1]
+                db.execute("UPDATE mail SET due=?, refused=refused+1 WHERE day=? AND device=?", (now + wait * 1000, day, device))
+            return
+        db.execute("INSERT INTO mail_log VALUES(?)", (now,))
+        latest = db.execute("SELECT body FROM orders WHERE day=? AND device=?", (day, device)).fetchone()
+        again = latest is not None and bool(changes(json.loads(body), json.loads(latest[0])))      # 发的时候又改了
+        db.execute("UPDATE mail SET sent=?, tries=0, error=NULL, due=?, since=? WHERE day=? AND device=?",
+                   (body, now + MAIL_CHANGE_WAIT * 1000 if again else None, now if again else None, day, device))
+
+    def step(self):
+        m = load_mail()
+        if m is None:
+            return 30
+        wait, job = self.transaction(self.claim)
+        if job is None:
+            return wait
+        day, device, sent, rev, body, updated, twin, refused = job
+        parts = compose(self.server.cfg, day, json.loads(body), updated, json.loads(sent) if sent else None, twin)
+        # 同一版单子的钥匙和内容都不变：就算发成了却没来得及记下，24 小时内再发，对方也只会送一封
+        key = "diancai/" + digest(json.dumps([day, device, rev, refused, m["from"], m["to"], parts], ensure_ascii=False))
+        error = deliver(m, *parts, key)
+        self.transaction(lambda db: self.finish(db, day, device, body, error))
+        print("mail: failed (%s), will retry" % error if error else "mail: sent", flush=True)
+        return 1
 
 
 # ---------------------------------------------------------------- 限速
@@ -171,6 +459,7 @@ class Server(ThreadingHTTPServer):
         self.slots = threading.BoundedSemaphore(32)
         self.write_lock = threading.Lock()
         super().__init__((cfg.get("host", "127.0.0.1"), int(cfg["port"])), Handler)
+        self.mailer = Mailer(self)
 
     def process_request(self, request, addr):
         if not self.slots.acquire(blocking=False):
@@ -309,6 +598,10 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 db.execute("BEGIN IMMEDIATE")
                 old = db.execute("SELECT rev FROM orders WHERE day=? AND device=?", (day, device)).fetchone()
+                fresh = old is None or rev > old[0]
+                if old is None and is_empty(body):      # 空单子只有在点过以后才有意义：不点了
+                    db.execute("ROLLBACK")
+                    raise Bad(400, "empty")
                 if old is None:
                     if db.execute("SELECT COUNT(*) FROM orders WHERE day=?", (day,)).fetchone()[0] >= MAX_DEVICES_PER_DAY \
                             or db.execute("SELECT COUNT(*) FROM orders").fetchone()[0] >= MAX_ROWS:
@@ -318,9 +611,18 @@ class Handler(BaseHTTPRequestHandler):
                 elif rev > old[0]:
                     db.execute("UPDATE orders SET rev=?, body=?, updated=? WHERE day=? AND device=?", (rev, data, now, day, device))
                 # rev 一样就是重发，更小就是迟到的旧单子：都算收到，但不改数据
+                if fresh and load_mail():
+                    db.execute("SAVEPOINT mail")
+                    try:
+                        queue_mail(db, day, device, data, now)
+                    except Exception as e:      # 邮件的事再怎么出错，单子也要存下来
+                        db.execute("ROLLBACK TO mail")
+                        print("mail: queue %s" % type(e).__name__, file=sys.stderr, flush=True)
+                    db.execute("RELEASE mail")
                 db.execute("COMMIT")
             finally:
                 db.close()
+        self.server.mailer.wake.set()
         self.send(200, {"ok": True, "day": day, "rev": rev})
 
     def list(self, q):
@@ -334,6 +636,10 @@ class Handler(BaseHTTPRequestHandler):
             more, days = len(days) > n, days[:n]
             rows = db.execute("SELECT day, device, body, created, updated FROM orders WHERE day<? AND day>=? ORDER BY day DESC, updated DESC",
                               (before, days[-1])).fetchall() if days else []
+            try:
+                stuck = db.execute("SELECT error FROM mail WHERE due IS NOT NULL AND error IS NOT NULL LIMIT 1").fetchone()
+            except sqlite3.OperationalError:
+                stuck = None
         finally:
             db.close()
         out = []
@@ -341,7 +647,8 @@ class Handler(BaseHTTPRequestHandler):
             o = json.loads(body)
             o.update(day=day, device=digest(device)[:6], created=created, updated=updated)
             out.append(o)
-        self.send(200, {"ok": True, "orders": out, "next": days[-1] if more else None})
+        self.send(200, {"ok": True, "orders": out, "next": days[-1] if more else None,
+                        "mail": {"on": os.path.exists(MAIL_CONFIG), "stuck": stuck[0] if stuck else None}})
 
 
 # ---------------------------------------------------------------- 命令
@@ -395,6 +702,46 @@ def check(path):
     print("文件完好，里面有 %d 张单子" % n)
 
 
+def ask_mail(cfg):
+    """只能由人在自己的终端里输入。密钥不显示、不当参数传，免得留在命令历史里。"""
+    import getpass, warnings
+    if not sys.stdin.isatty():
+        raise SystemExit("这一步要人亲手输入：自己登录服务器，在终端里运行 sudo diancai mail-setup")
+    warnings.simplefilter("error", getpass.GetPassWarning)
+    addr = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+    host = urlsplit(cfg["site"]).hostname
+    frm = "order@" + (host[4:] if host.startswith("www.") else host)
+    print("下单邮件会用 %s 发出来。只问两样，填完会发一封测试邮件。中途按 Ctrl+C 就是不改。\n" % frm)
+    while True:
+        to = input("1. 发到哪个邮箱（你的 Gmail 地址）：").strip()
+        if addr.fullmatch(to):
+            break
+        print("   这不像邮箱地址，再填一次。")
+    while True:
+        try:
+            key = getpass.getpass("2. 粘贴 Resend 的密钥（re_ 开头。粘贴后屏幕上什么都不显示，直接按回车）：")
+        except getpass.GetPassWarning:
+            raise SystemExit("这个终端没法隐藏输入，没有继续。换一个普通的终端窗口再来。")
+        key = "".join(key.split())
+        if re.fullmatch(r"re_[A-Za-z0-9_-]{8,200}", key):
+            break
+        print("   这不像 Resend 的密钥，要 re_ 开头的那一整串，再粘一次。")
+    m = {"from": frm, "to": to, "key": key}
+    if os.environ.get("DIANCAI_MAIL_API"):
+        m["api"] = os.environ["DIANCAI_MAIL_API"]
+    try:
+        status, name, msg = mail_call(m, "GET", "/domains")
+    except (OSError, http.client.HTTPException, ValueError):
+        raise SystemExit("连不上 Resend，什么都没存。过一会儿再试。")
+    if status == 200:
+        raise SystemExit("这把密钥的权限太大，没有存。去 Resend 新建一把，权限选 Sending access，再来一次。")
+    if (status, name) != (401, "restricted_api_key"):
+        raise SystemExit("Resend 不认这把密钥，什么都没存。看看是不是没复制全。" if status in (400, 401, 403)
+                         else "Resend 现在没有正常回应（%d），什么都没存。过一会儿再试。" % status)
+    save_mail(m)
+    print("\n存好了，只有这台服务器读得到。")
+
+
 def main(a):
     cmd = a[0] if a else ""
     os.umask(0o077)
@@ -402,7 +749,8 @@ def main(a):
         return print(VERSION)
     if cmd == "check" and len(a) == 2:
         return check(a[1])
-    if cmd not in ("serve", "init", "new-code", "backup", "export"):
+    if cmd not in ("serve", "init", "new-code", "backup", "export",
+                   "mail-setup", "mail-test", "mail-status", "mail-retry", "mail-clear", "mail-off"):
         raise SystemExit(__doc__)
     cfg = load_config()
     if cmd == "serve":
@@ -413,6 +761,7 @@ def main(a):
         db.executescript(SCHEMA)
         db.close()
         s = Server(cfg)
+        s.mailer.start()
         print("listening on %s:%s" % s.server_address[:2], flush=True)
         s.serve_forever()
     elif cmd == "init":
@@ -430,6 +779,40 @@ def main(a):
         show_link(cfg, a[1], new_code(cfg, a[1]))
     elif cmd == "backup":
         backup(cfg)
+    elif cmd == "mail-setup":
+        ask_mail(cfg)
+    elif cmd == "mail-test":
+        m = load_mail()
+        if not m:
+            raise SystemExit("还没开邮件，先运行 sudo diancai mail-setup")
+        error = deliver(m, "点菜单：测试邮件", "收到这封，就说明下单邮件通了。\n", "<p>收到这封，就说明下单邮件通了。</p>\n", "diancai/test-" + secrets.token_hex(12))
+        if error:
+            raise SystemExit("测试邮件没发出去：" + MAIL_WORDS[error].replace("，会自动再试", "，过一会儿再试"))
+        print("测试邮件交给 Resend 了。去收信邮箱看看，收件箱没有就看垃圾邮件。")
+    elif cmd in ("mail-status", "mail-retry", "mail-clear"):
+        db = connect(cfg)
+        if cmd == "mail-status":
+            on, n, error, last = load_mail(), 0, None, None
+            try:
+                n = db.execute("SELECT COUNT(*) FROM mail WHERE due IS NOT NULL").fetchone()[0]
+                error = db.execute("SELECT error FROM mail WHERE due IS NOT NULL AND error IS NOT NULL LIMIT 1").fetchone()
+                last = db.execute("SELECT MAX(at) FROM mail_log").fetchone()[0]
+            except sqlite3.OperationalError:
+                pass      # 服务还没用新版本启动过
+            t = lambda ms: time.strftime("%m-%d %H:%M UTC", time.gmtime(ms / 1000))
+            print("下单邮件：" + ("没开，要开就运行 sudo diancai mail-setup" if not on else
+                              "开着%s%s" % ("，最近一封 %s 发出" % t(last) if last else "", "，有 %d 封在等" % n if n else "")))
+            if on and error:
+                print("邮件卡住了：" + MAIL_WORDS.get(error[0], error[0]))
+        elif cmd == "mail-retry":
+            db.execute("UPDATE mail SET due=?, tries=0 WHERE due IS NOT NULL AND tries>0", (int(time.time() * 1000),))
+        else:
+            db.execute("UPDATE mail SET due=NULL, since=NULL, tries=0, error=NULL")
+        db.close()
+    elif cmd == "mail-off":
+        if os.path.exists(MAIL_CONFIG):
+            os.remove(MAIL_CONFIG)
+        print("邮件关了，存着的密钥和邮箱地址也删了。单子照常存，查看页照常能看。")
     elif cmd == "export":
         db = connect(cfg)
         for day, device, rev, body, created, updated in db.execute("SELECT * FROM orders ORDER BY day, created"):

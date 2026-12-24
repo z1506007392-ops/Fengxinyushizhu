@@ -19,11 +19,15 @@ case "${1:-}" in
     echo "解析：$D → $(getent ahostsv4 "$D" | awk '{print $1}' | sort -u | tr '\n' ' ' || true)"
     curl -fsS -m 10 "https://$D/health" >/dev/null 2>/tmp/.diancai.$$ && echo "外面访问：https://$D/health 正常" || echo "外面访问：还不通，$(cat /tmp/.diancai.$$)"
     rm -f /tmp/.diancai.$$
+    as mail-status 2>/dev/null || true
     systemctl list-timers diancai-backup.timer --no-pager 2>/dev/null | sed -n 2p
     ls -1t "$DATA/backups" 2>/dev/null | head -1 | sed 's/^/最近的备份：/' ;;
   new-code)
     run new-code "${2:-}"; systemctl restart diancai; health || die "重启后不正常，看 journalctl -u diancai -n 50"
     echo; echo "旧链接已经失效。新链接只显示这一次。" ;;
+  mail-setup) run mail-setup; as mail-retry; as mail-test ;;
+  mail-test) as mail-test; as mail-retry ;;
+  mail-off) run mail-off; as mail-clear ;;
   backup) as backup ;;
   backups) ls -lt "$DATA/backups" ;;
   export) as export ;;
@@ -49,6 +53,7 @@ case "${1:-}" in
     done
     rm -f /etc/systemd/system/diancai.service /etc/systemd/system/diancai-https.service /etc/systemd/system/diancai-backup.service /etc/systemd/system/diancai-backup.timer
     systemctl daemon-reload
-    echo "服务都停了。程序在 $APP，配置在 $ETC，点菜记录和备份在 $DATA，都没删。" ;;
-  *) echo "用法：sudo diancai status | new-code write|view | backup | backups | restore 文件 | export | rollback | uninstall"; exit 1 ;;
+    echo "服务都停了。程序在 $APP，配置在 $ETC，点菜记录和备份在 $DATA，都没删。"
+    [ ! -f "$ETC/mail.json" ] || echo "发邮件的密钥还在 $ETC/mail.json。不用了就运行 sudo diancai mail-off，再去 Resend 删掉那把密钥。" ;;
+  *) echo "用法：sudo diancai status | new-code write|view | mail-setup | mail-test | mail-off | backup | backups | restore 文件 | export | rollback | uninstall"; exit 1 ;;
 esac

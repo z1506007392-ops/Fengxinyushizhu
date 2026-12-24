@@ -256,8 +256,11 @@ if ! "$CLI" health; then
 fi
 if [ "$HTTPS" = caddy ]; then systemctl enable --quiet diancai-https.service; systemctl restart diancai-https.service; fi
 
-echo; echo "后端装好了，本机检查通过。"
+echo; echo "后端$([ $FRESH = 1 ] && echo 装好 || echo 更新好)了，本机检查通过。"
 echo "$LINKS"
 [[ "$LINKS" != *"#k="* ]] || echo "
 上面的链接只显示这一次，不会存在机器上。丢了就用 sudo diancai new-code write（或 view）换新的。"
-[ "$HTTPS" = caddy ] && echo "接下来：等 $DOMAIN 的解析和安全组都好了，运行 sudo diancai status 看外面能不能连上。" || echo "接下来：按 README「已经有网页服务器」那一节，把 $DOMAIN 转发到 $LISTEN:$PORT。"
+if [ $FRESH = 0 ]; then echo "转发、证书、点菜和查看两条链接都没动，不用重新弄。用 sudo diancai status 看看。"
+elif [ "$HTTPS" = caddy ]; then echo "接下来：等 $DOMAIN 的解析和安全组都好了，运行 sudo diancai status 看外面能不能连上。"
+else echo "接下来：按 README「已经有网页服务器」那一节，把 $DOMAIN 转发到 $LISTEN:$PORT。"
+fi

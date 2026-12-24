@@ -39,7 +39,7 @@
 | 路径 | 内容 |
 | --- | --- |
 | `/opt/diancai/` | 程序（保留旧版本）和它自己的 Caddy |
-| `/etc/diancai/` | 配置。口令只存 SHA-256，没有原文 |
+| `/etc/diancai/` | 配置。口令只存 SHA-256，没有原文。开了邮件会多一个 `mail.json`，只有 root 和这个服务读得到 |
 | `/var/lib/diancai/` | `orders.db` 和 `backups/` |
 | `/var/lib/diancai-https/` | 证书（只有 A 有） |
 | `/usr/local/bin/diancai` | 日常命令 |
@@ -161,6 +161,83 @@ systemctl is-enabled diancai diancai-backup.timer             # 两个 enabled�
 
 ---
 
+# 更新，并开启下单邮件
+
+> 已经装好、正在用的服务器，从这里开始做。也是写给服务器上的 Claude Code 的，上面「必须遵守」照样算数。
+
+单子存好以后，后端用 [Resend](https://resend.com) 的接口给用户发一封邮件，发件人是 `order@` 加上 `CNAME` 里的域名。它走 443 端口往外连，不用自己搭邮件服务器，也不用改安全组（AWS 默认封的是往外的 25）。
+
+**额外要守的几条：**
+
+- 收信邮箱和密钥只由用户自己在终端里输入。不要向用户要，不要代为输入，不要用参数、环境变量或文件传，也不要打开 `/etc/diancai/mail.json` 看。
+- 机器上别的网站和服务可能也在用 Resend。它们的密钥和配置不看、不用、不改。
+- Caddy 或 Nginx 里给 `api` 子域名加过的转发留着就行，**更新时不用再加，也不用 reload**。
+
+## 1. 更新程序
+
+```bash
+cd ~/diancai-src && git pull --ff-only     # 目录不在这儿就用当时克隆的那个
+sudo bash server/install.sh --check        # 应该说「已经装过，这次是更新」，https 方式和原来一样
+sudo bash server/install.sh
+sudo diancai status
+```
+
+安装时加过的参数不用再写，它都记着。更新会先备份，单子、口令和两条链接都不变，只重启 `diancai` 这一个服务。`status` 里会多一行「下单邮件：没开」，这时点菜和查看都照旧。
+
+做完先确认机器上别的网站都正常，再往下。
+
+## 2. 请用户做这几步
+
+先问用户：Resend 的 Domains 页面里，这个域名是不是已经显示 **Verified**。没有就等它好了再继续。然后把下面三步转告用户：
+
+1. 打开 Resend 的 **API Keys** 页面，点 **Create API Key**。名字随便填，**Permission** 选 **Sending access**，**Domain** 选点菜站的域名。建好后先别关页面，密钥只显示这一次。
+2. 自己另开一个终端窗口登录服务器（不要在 Claude Code 里面输），运行：
+
+   ```bash
+   sudo diancai mail-setup
+   ```
+
+3. 按提示填收信的邮箱，再粘贴密钥，按回车。粘贴密钥时屏幕上什么都不显示，是正常的。
+
+填完会马上发一封测试邮件。收件箱没有就看看垃圾邮件，在里面的话点「不是垃圾邮件」。
+
+## 3. 验证
+
+```bash
+sudo diancai status                                  # 「下单邮件：开着」，没有「邮件卡住了」
+sudo journalctl -u diancai -n 20 --no-pager          # 发成功会有一行 mail: sent
+```
+
+再请用户用点菜链接点一道菜、按「发出去」，半分钟左右应该收到邮件，查看页里也有这一单。
+
+## 邮件什么时候发
+
+- **新单子**：存好约 15 秒后发一封。
+- **改了单子**：停下来两分钟不再改，就发一封「点菜单改了」，写明改了什么，后面附整张单子。一直在改的话最多攒十分钟。改来改去又改回原样，就不发。
+- **不点了**：把菜都拿掉再发一次，会收到「不点了」。
+- **同一单重复提交**：不会多发。
+- **发不出去**：单子照存，邮件在数据库里排队，自动再试，重启也不丢，最多试七天。发出去的总是最新的内容。
+- **一天最多 20 封**，多的排到后面。Resend 免费版每天 100 封，是整个账号共用的，留着给别的服务。要改就在 `/etc/diancai/config.json` 里加 `"mail_per_day": 数字`，再重启 `diancai`。
+- 开邮件之前就有的单子不会补发。
+
+## 邮件相关的命令
+
+```bash
+sudo diancai mail-test     # 发一封测试邮件，顺便让排队的马上再试
+sudo diancai mail-setup    # 换邮箱或密钥，重新填一遍，排队的会接着发
+sudo diancai mail-off      # 关掉邮件，删掉存着的邮箱和密钥；点菜和查看照旧
+```
+
+| `status` 或测试时说 | 怎么办 |
+| --- | --- |
+| 域名还没显示 Verified，或密钥没限到这个域名 | 在 Resend 的 Domains 里看是不是 Verified；是的话，看密钥选的是不是这个域名。弄好后 `mail-test` |
+| 发信密钥不对，或者已经删掉了 | 请用户新建一把，再 `mail-setup` |
+| 额度用完了 | 不用管，每天的额度 UTC 零点（北京时间早上 8 点）重新算，会自动补发 |
+| Resend 不收这封信 | 多半是收信邮箱写错了，请用户再 `mail-setup` |
+| 连不上 Resend | 看机器能不能上网：`curl -sI https://api.resend.com`；安全组的出站规则要放行 443 |
+
+---
+
 ## 平时用的命令
 
 ```bash
@@ -171,6 +248,7 @@ sudo diancai restore 备份文件   # 恢复；恢复前的数据会另外留一
 sudo diancai export            # 把全部记录打印成 JSON
 sudo diancai new-code write    # 换点菜链接，旧的马上失效
 sudo diancai new-code view     # 换查看链接，旧的马上失效
+sudo diancai mail-test         # 试一下邮件（还有 mail-setup、mail-off，见上一节）
 sudo diancai rollback          # 程序换回上一版，数据不动
 sudo diancai uninstall         # 停掉并移除服务，程序和数据都留着
 ```
@@ -197,7 +275,7 @@ sudo journalctl -u diancai-https -n 50 --no-pager    # https（走 A 才有）
 sudo journalctl -u diancai-backup -n 20 --no-pager   # 备份
 ```
 
-日志里没有口令，也没有点了什么。
+日志里没有口令、邮箱和密钥，也没有点了什么。
 
 | 现象 | 多半是 |
 | --- | --- |
@@ -223,7 +301,8 @@ sudo journalctl -u diancai-backup -n 20 --no-pager   # 备份
 
    旧机器是 B、新机器是 A 的话，加 `--https caddy`，反过来加 `--https proxy`。
 3. 请用户把 `api` 的 DNS 改到新机器，用 `sudo diancai status` 看外面通不通。没有解析过来之前，证书申请不下来。
-4. 新机器收得到单子以后，再在旧机器上 `sudo diancai uninstall`。
+4. 下单邮件的设置不会跟着搬，在新机器上请用户再运行一次 `sudo diancai mail-setup`，旧机器上 `sudo diancai mail-off`。
+5. 新机器收得到单子以后，再在旧机器上 `sudo diancai uninstall`。
 
 搬到中国大陆的服务器，域名要先备案，不然 80 和 443 会被拦。那边下载 Caddy 可能很慢，提前准备好压缩包用 `--caddy-file`。
 
@@ -233,7 +312,7 @@ sudo journalctl -u diancai-backup -n 20 --no-pager   # 备份
 | --- | --- | --- |
 | `GET /health` | 不用 | 健康检查 |
 | `GET /v1/check` | 任一 | 看口令是哪一种 |
-| `PUT /v1/orders` | 点菜 | 存当天的整张单子。同一天、同一个浏览器只有一份，重发不会变成两份 |
+| `PUT /v1/orders` | 点菜 | 存当天的整张单子。同一天、同一个浏览器只有一份，重发不会变成两份。点过以后再交一张空的，就是不点了 |
 | `GET /v1/orders?before=日期` | 查看 | 一次 30 天，往前翻 |
 
 口令放在 `Authorization: Bearer …` 里。限制：一张单子最多 16 KB、40 道菜；每个 IP 一分钟 60 次；口令错 20 次后，那个 IP 十分钟内再错就不理；只接受 `origins` 里的网页。
