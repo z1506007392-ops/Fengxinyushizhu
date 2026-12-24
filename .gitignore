@@ -1,0 +1,10 @@
+# 真的点菜记录、口令、配置和备份绝不进仓库（这个仓库谁都能看）
+*.db
+*.db-*
+*.sqlite*
+config.json
+.env*
+*.pem
+*.key
+backups/
+__pycache__/

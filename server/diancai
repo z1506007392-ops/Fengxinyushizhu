@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# 点菜后端的日常命令
+set -euo pipefail
+APP=/opt/diancai ETC=/etc/diancai DATA=/var/lib/diancai
+die() { echo "停下了：$*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "要用 sudo 运行"
+PY=$(cat "$APP/python")
+run() { DIANCAI_CONFIG=$ETC/config.json "$PY" -I "$APP/current/diancai.py" "$@"; }
+as() { (cd / && runuser -u diancai -- env DIANCAI_CONFIG=$ETC/config.json "$PY" -I "$APP/current/diancai.py" "$@"); }
+get() { "$PY" -I -c 'import json,sys;print(json.load(open("/etc/diancai/config.json"))[sys.argv[1]])' "$1"; }
+health() { local i; for i in 1 2 3 4 5 6 7 8 9 10; do curl -fs -m 3 --noproxy '*' "http://$(get host):$(get port)/health" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
+case "${1:-}" in
+  health) health ;;
+  status)
+    systemctl is-active --quiet diancai && echo "后端：在运行" || echo "后端：没在运行，看 journalctl -u diancai -n 50"
+    health && echo "本机检查：正常" || echo "本机检查：不通"
+    [ "$(get https)" = proxy ] || { systemctl is-active --quiet diancai-https && echo "https：在运行" || echo "https：没在运行，看 journalctl -u diancai-https -n 50"; }
+    D=$(get domain)
+    echo "解析：$D → $(getent ahostsv4 "$D" | awk '{print $1}' | sort -u | tr '\n' ' ' || true)"
+    curl -fsS -m 10 "https://$D/health" >/dev/null 2>/tmp/.diancai.$$ && echo "外面访问：https://$D/health 正常" || echo "外面访问：还不通，$(cat /tmp/.diancai.$$)"
+    rm -f /tmp/.diancai.$$
+    systemctl list-timers diancai-backup.timer --no-pager 2>/dev/null | sed -n 2p
+    ls -1t "$DATA/backups" 2>/dev/null | head -1 | sed 's/^/最近的备份：/' ;;
+  new-code)
+    run new-code "${2:-}"; systemctl restart diancai; health || die "重启后不正常，看 journalctl -u diancai -n 50"
+    echo; echo "旧链接已经失效。新链接只显示这一次。" ;;
+  backup) as backup ;;
+  backups) ls -lt "$DATA/backups" ;;
+  export) as export ;;
+  restore)
+    F=$(readlink -f "${2:-}") && [ -f "$F" ] || die "用法：diancai restore 备份文件"
+    run check "$F"
+    KEEP=$DATA/backups/before-restore-$(date -u +%Y%m%d-%H%M%S).db
+    install -m 600 -o diancai -g diancai "$F" "$DATA/orders.db.new"
+    as backup
+    systemctl stop diancai
+    cp -a "$DATA/orders.db" "$KEEP"; rm -f "$DATA/orders.db-wal" "$DATA/orders.db-shm"
+    mv -f "$DATA/orders.db.new" "$DATA/orders.db"
+    systemctl start diancai; health || die "恢复后不正常，原来的数据在 $KEEP"
+    echo "恢复好了。恢复前的数据留在 $KEEP" ;;
+  rollback)
+    [ -L "$APP/previous" ] || die "没有上一版"
+    A=$(readlink "$APP/current") B=$(readlink "$APP/previous")
+    ln -sfn "$B" "$APP/current"; ln -sfn "$A" "$APP/previous"; systemctl restart diancai
+    health && echo "换回了上一版：$(basename "$B")" || { ln -sfn "$A" "$APP/current"; ln -sfn "$B" "$APP/previous"; systemctl restart diancai; die "上一版起不来，已经换回来了"; } ;;
+  uninstall)
+    for u in diancai-backup.timer diancai-https.service diancai.service; do
+      [ ! -f "/etc/systemd/system/$u" ] || systemctl disable --now "$u" 2>/dev/null
+    done
+    rm -f /etc/systemd/system/diancai.service /etc/systemd/system/diancai-https.service /etc/systemd/system/diancai-backup.service /etc/systemd/system/diancai-backup.timer
+    systemctl daemon-reload
+    echo "服务都停了。程序在 $APP，配置在 $ETC，点菜记录和备份在 $DATA，都没删。" ;;
+  *) echo "用法：sudo diancai status | new-code write|view | backup | backups | restore 文件 | export | rollback | uninstall"; exit 1 ;;
+esac
