@@ -2,7 +2,7 @@
 const q=new URLSearchParams(location.search),[w,h]=(q.get('s')||'375x667').split('x'),name=q.get('g')||'sew',f=document.getElementById('f'),o=document.getElementById('o');f.width=w;f.height=h;f.title='game';
 const log=s=>{o.textContent+=s+'\n'},wait=ms=>new Promise(r=>setTimeout(r,ms));let errs=0;
 const ev=s=>f.contentWindow.eval(s),J=s=>JSON.parse(ev('JSON.stringify('+s+')'));
-function go(u){return new Promise(r=>{f.onload=()=>{f.contentWindow.addEventListener('error',e=>{errs++;log('ERR '+e.message+' '+e.lineno)});r()};f.src=u})}
+function go(u){return new Promise(r=>{f.onload=()=>{f.contentWindow.addEventListener('error',e=>{errs++;log('ERR '+e.message+' '+e.lineno)});r()};f.src=u+(u.endsWith('/')?'?v='+Date.now():'')})}
 function pe(t,x,y){const p=f.contentDocument.getElementById('pad');(t==='pointerdown'?p:f.contentWindow).dispatchEvent(new f.contentWindow.PointerEvent(t,{pointerId:7,clientX:x,clientY:y,bubbles:true,cancelable:true}))}
 async function tap(x,y,d){pe('pointerdown',x,y);await wait(40);pe('pointerup',x,y);await wait(d||60)}
 async function btn(id,d){for(let i=0;i<30;i++){const b=J(`hits.filter(b=>b.id==='${id}').pop()||null`);if(b){await tap(b.x+b.w/2,b.y+b.h/2,d);return}await wait(100)}throw Error('no '+id)}

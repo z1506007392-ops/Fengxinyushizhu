@@ -254,7 +254,7 @@ function make(lv){
     seq.forEach((s,i)=>s.k=ks[i]);return{T,seq:seq.map(s=>s.id)}}
 }
 // --- 状态：on 在桌上，side 在旁边，其余已经拿走 ---
-let lv=1,T=[],on=[],tray=[],side=[],past=[],undos=3,outs=1,mixes=1,over=false,done=false,fly=[],puffs=[],top=store.get('sew.top')||1,revived=false,bump=null;
+let lv=1,T=[],on=[],tray=[],side=[],past=[],undos=3,outs=1,mixes=1,over=false,done=false,fly=[],puffs=[],maxLv=store.get('sew.top')||1,revived=false,bump=null;
 function begin1(n){lv=n;const m=make(n);T=m.T;on=T.map(()=>true);tray=[];side=[];past=[];undos=3;outs=1;mixes=1;over=done=revived=false;fly=[];puffs=[];layout();enter=now;poke(1200);save()}
 let enter=-9999;
 const isFree=i=>on[i]&&T[i].up.every(u=>!on[u]);
@@ -276,7 +276,7 @@ function choose(i,fromSide){
   tray.splice(at,0,i);fly.push({i,x:a.x,y:a.y,s:a.s,t:0,d:.2});
   const same=tray.filter(q=>T[q].k===T[i].k);tone(NOTE[same.length-1],.1,{vol:.1});say(NAMES[T[i].k]+'，槽里第'+same.length+'个');
   if(same.length===3){tray=tray.filter(q=>!same.includes(q));puffs.push({ids:same,at,t:0,kept:tray.slice()});buzz(25);[0,2,4].forEach((n,q)=>tone(NOTE[n+1],.16,{at:.2+q*.06,vol:.12}))}
-  if(!leftN()&&!tray.length){done=true;if(lv+1>top){top=lv+1;store.set('sew.top',top)}setTimeout(()=>{confetti(80);sfx.win()},420);setTimeout(winDlg,1100)}
+  if(!leftN()&&!tray.length){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('sew.top',maxLv)}setTimeout(()=>{confetti(80);sfx.win()},420);setTimeout(winDlg,1100)}
   else if(tray.length>=SLOT){over=true;setTimeout(()=>{if(over){sfx.lose();loseDlg()}},420)}
   save();poke(900);
 }
@@ -304,7 +304,7 @@ function loseDlg(){
 }
 function openMenu(){
   sfx.tap();open({title:'叠叠针线盒',body:['点没被压住的东西，放进下面的槽。凑齐三个一样的就收走，全部收完过关。槽里放满 7 个就输了。'],
-    rows:SET_ROWS,btns:[{t:'接着玩'},{t:'这关重来',alt:true,fn:()=>begin1(lv)}].concat(lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:top>1?[{t:'去第 '+top+' 关',alt:true,fn:()=>begin1(top)}]:[])});
+    rows:SET_ROWS,btns:[{t:'接着玩'},{t:'这关重来',alt:true,fn:()=>begin1(lv)}].concat(lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
   busy:()=>!dlg&&lv===1&&!done,save,
@@ -381,7 +381,7 @@ function pic(k){
     case 13:P('#6aa52f',()=>{g.moveTo(8,0);g.lineTo(23,-13);g.quadraticCurveTo(18,0,23,13);g.closePath()});E(-3,0,19,13,0,'#8cc84b');P('#6aa52f',()=>{g.moveTo(-4,-12);g.quadraticCurveTo(4,-22,10,-9)});L('#6aa52f',2.2,()=>{g.moveTo(-8,-10);g.quadraticCurveTo(-2,0,-8,10)});dot(-14,-3,3.4,'#fff');dot(-14,-3,1.8,'#2c3a18');g.setLineDash([3,3]);L('#e8f7d2',1.8,()=>{g.moveTo(0,-6);g.lineTo(9,-4);g.moveTo(0,1);g.lineTo(10,1);g.moveTo(0,7);g.lineTo(8,5)});g.setLineDash([]);break;
   }
 }
-if(!load())begin1(Math.max(1,top));
+if(!load())begin1(Math.max(1,maxLv));
 begin();
 if(over)loseDlg();
 

@@ -237,7 +237,7 @@ function make(lv){
   }
 }
 // --- 状态 ---
-let lv=1,B=[],known=[],past=[],hints=3,extra=1,sel=-1,anim=null,queue=[],done=false,lifts=[],marks=store.get('juice.mark')===true,top=store.get('juice.top')||1,glow=null,shown=-1,steps=0;
+let lv=1,B=[],known=[],past=[],hints=3,extra=1,sel=-1,anim=null,queue=[],done=false,lifts=[],marks=store.get('juice.mark')===true,maxLv=store.get('juice.top')||1,glow=null,shown=-1,steps=0;
 function begin1(n){lv=n;B=make(n);known=B.map(b=>b.map((_,i)=>!cover(n)||i===b.length-1));past=[];hints=3;extra=1;reset();save()}
 function reset(){sel=-1;anim=null;queue=[];done=false;glow=null;lifts=B.map(()=>0);steps=past.length;if(W)layout();poke(600)}
 function save(){store.set('juice.now',{v:1,lv,B,known,past:past.slice(-60),hints,extra})}
@@ -268,7 +268,7 @@ function start(i,j){
 function after(){
   const j=anim.j,i=anim.i;anim=null;seeTop(i);save();
   if(full(B[j])){buzz(25);const p=pos[j];tone(NOTE[4],.14);tone(NOTE[6],.2,{at:.08});floater(COL[topOf(B[j])][1]+'装好了',p.x+BWD/2,p.y-16,15,INK);capT[j]=now}
-  if(won(B)){done=true;if(lv+1>top){top=lv+1;store.set('juice.top',top)}store.set('juice.now',null);confetti(70);sfx.win();setTimeout(winDlg,650);return}
+  if(won(B)){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('juice.top',maxLv)}store.set('juice.now',null);confetti(70);sfx.win();setTimeout(winDlg,650);return}
   while(queue.length&&!anim&&!done)tap(queue.shift());if(anim)return;
   if(dead(B))stuck();
 }
@@ -292,7 +292,7 @@ function hint(){
 function openMenu(){
   sfx.tap();open({title:'果汁分分瓶',body:['先点一瓶，再点另一瓶，把最上面的果汁倒过去。颜色一样，或者那瓶是空的，才能倒。每瓶只剩一种颜色就过关。'],
     rows:SET_ROWS.concat([{t:'颜色加上图案',sub:'有些颜色看着像的话打开',get:()=>marks,set:v=>{marks=v;store.set('juice.mark',v)}}]),
-    btns:[{t:'接着玩'},{t:'这关重来',alt:true,fn:again}].concat(top>1&&lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:lv===1&&top>1?[{t:'去第 '+top+' 关',alt:true,fn:()=>begin1(top)}]:[])});
+    btns:[{t:'接着玩'},{t:'这关重来',alt:true,fn:again}].concat(maxLv>1&&lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:lv===1&&maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
   busy:()=>!!anim||!dlg&&(glow||lv===1),save,
@@ -384,7 +384,7 @@ function draw(){
   if(lv===1&&!done&&!a){const s=sel<0?'先点一瓶果汁':'再点一瓶，倒过去',y=toolsY-34;g.font=font(16);const w=g.measureText(s).width+32;box(X0+CW/2-w/2,y-18,w,36,18,CARD);text(s,X0+CW/2,y,16,INK)}
   const tw=(CW-24-20)/3;tool('undo','undo',X0+12,toolsY,tw,'撤回',past.length?null:0,undo);tool('hint','hint',X0+22+tw,toolsY,tw,'提示',hints,hint);tool('add','bottle',X0+32+tw*2,toolsY,tw,'加个空瓶',extra,addB);
 }
-if(!load())begin1(Math.max(1,top));
+if(!load())begin1(Math.max(1,maxLv));
 begin();
 if(!won(B)&&dead(B))stuck();
 
