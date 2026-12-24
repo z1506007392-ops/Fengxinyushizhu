@@ -215,13 +215,13 @@ function plan(l){
 }
 function bagOf(p,l){const out=[];if(l===1)return[0,0,1,1,0,0,1,2,2,1,0,1,0,2,1,1,2,0,0,1,2,1,0,2];const r=rng(p.seed);for(let i=0;i<p.limit+40;i++)out.push(BAG[Math.floor(r()*BAG.length)]);return out}
 let S=null,P=null,Q=[],topLv=store.get('snack.lv')||1,topMade=store.get('snack.top')||0;
-let aim=BW/2,aiming=false,cool=0,combo=0,comboT=0,picking=false,quake=0,acc=0,saveT=0,uid=1,sc=1,ox=0,oy=0,sprites={},calmT=0;
+let aim=BW/2,aiming=false,cool=0,combo=0,comboT=0,picking=false,quake=0,acc=0,saveT=0,uid=1,sc=1,ox=0,oy=0,sprites={},calmT=0,merged=0;
 const curK=()=>Q[S.drops%Q.length],nextK=()=>Q[(S.drops+1)%Q.length],leftN=()=>P.limit?P.limit+S.more-S.drops:99;
 
 function start(lv){
   P=plan(lv);Q=bagOf(P,lv);S={lv,b:[],shake:1,pick:1,saved:false,more:0,over:0,drops:0};
   const r=rng(P.seed+5);for(let i=0;i<P.burnt;i++)S.b.push(ball(BURNT,30+r()*(BW-60),BH-30-i*22,r()*6,true));
-  aim=BW/2;picking=false;cool=0;combo=0;danger=false;calmT=0;save();poke(2500);
+  aim=BW/2;picking=false;cool=0;combo=0;danger=false;calmT=0;merged=0;save();poke(2500);
 }
 function save(){if(!S)return;store.set('snack.now',{v:2,lv:S.lv,shake:S.shake,pick:S.pick,saved:S.saved,more:S.more,over:S.over,drops:S.drops,b:S.b.map(b=>[b.k,Math.round(b.x*10)/10,Math.round(b.y*10)/10,Math.round(b.a*100)/100])})}
 function load(){
@@ -268,7 +268,7 @@ function merge(){
     const a=B[i],b=B[j];if(a.k!==b.k||a.k===BURNT||a.r<a.R*.98||b.r<b.R*.98)continue;
     const dx=b.x-a.x,dy=b.y-a.y,m=a.r+b.r+.8;if(dx*dx+dy*dy>m*m)continue;
     B.splice(j,1);B.splice(i,1);const x=(a.x+b.x)/2,y=(a.y+b.y)/2,k=a.k+1;
-    combo=comboT>0?combo+1:1;comboT=1;
+    merged++;combo=comboT>0?combo+1:1;comboT=1;
     if(k<=LAST){const n=ball(k,x,y,(a.a+b.a)/2);n.vx=(a.vx+b.vx)/2;n.vy=(a.vy+b.vy)/2;n.r=a.R*1.08;B.push(n);made(k)}
     else confetti(50);
     crack(x,y,k<=LAST?KIND[k].r:a.R);
@@ -370,7 +370,7 @@ function draw(){
   // 下一个
   const nx=ox+BW*sc-4,ny=oy-TOP*sc+4;
   if(ln>1){const left=aim>BW*.6,cx=left?ox+34:ox+BW*sc-34;box(cx-34,ny-2,68,30,15,'#fff1d9');text('下个',cx-13,ny+13,12,'#7d5310');g.save();g.translate(cx+17,ny+13);art(nextK(),Math.min(11,KIND[nextK()].r*.45),true);g.restore()}
-  const s=picking?'点一个想拿走的':S.over?'':S.lv===1?['左右滑动对准，松手放下','两个一样的碰到一起会变大','再放一个，往一样的上面放','变大啦，接着合'][S.drops]:S.drops===0?'做出'+KIND[P.goal].n+'就过关':'';
+  const s=picking?'点一个想拿走的':S.over?'':S.lv===1?(!S.drops?'左右滑动对准，松手放下':!merged?'往一样的上面放，碰到就会变大':merged<3?'变大啦，接着合':''):S.drops===0?'做出'+KIND[P.goal].n+'就过关':'';
   if(s){g.font=font(15);const tw=g.measureText(s).width+28,ty=oy+h*.16;box(X0+CW/2-tw/2,ty-17,tw,34,17,INK);text(s,X0+CW/2,ty,15,'#fff')}
   const tw=(CW-24-12)/2;
   tool('shake','shake',X0+12,toolsY,tw,'摇一摇',S.shake,doShake);
