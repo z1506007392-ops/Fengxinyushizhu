@@ -21,7 +21,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.5 "PingFang SC","Hiragino
 #pad{display:block;touch-action:none;cursor:default}
 #pad:focus{outline:0}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;position:relative;cursor:pointer;touch-action:manipulation}
-button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 b,#time,h2,.big,.tool span{font-family:"ZCOOL KuaiLe","PingFang SC","Hiragino Sans GB","Noto Sans SC",sans-serif;font-weight:400}
 svg{display:block;width:100%;height:100%}
 
@@ -39,7 +39,9 @@ header{top:0;padding:12px 12px 0;grid-template-columns:44px 68px minmax(0,1fr) 4
 #hearts{display:flex;gap:4px}
 #hearts svg{width:22px;height:20px;transition:transform .25s,opacity .25s}
 #hearts .lost{opacity:.25;transform:scale(.8)}
-#clock{grid-column:3;justify-self:center;display:flex;align-items:center;gap:6px;background:var(--track);border-radius:99px;padding:0 14px 0 3px;height:30px}
+#home{color:inherit;grid-area:1/1;touch-action:manipulation}
+#bSet{grid-area:2/1;align-self:start;margin-bottom:-14px}
+#clock{grid-area:2/3;justify-self:center;display:flex;align-items:center;gap:6px;background:var(--track);border-radius:99px;padding:0 14px 0 3px;height:30px}
 #clock i{width:26px;height:26px}
 #time{font-size:18px;letter-spacing:.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #clock.hurry{background:var(--red);color:#fff;color:light-dark(#fff,#3c1512)}
@@ -108,6 +110,7 @@ h2{margin:0 0 4px;font-size:32px;line-height:1.1;text-align:center}
   <canvas id="board" aria-hidden="true"></canvas>
   <label id="pad" class="tk" tabindex="0" role="application" aria-label="毛线图案，点箭头抽线。用键盘的话，方向键选线，回车抽"><input type="checkbox" switch tabindex="-1" aria-hidden="true"></label>
   <header>
+    <a id="home" class="round" href="../games/" aria-label="回小游戏列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.500 12 4l9 7.500M6 10v9.500h12V10"/></svg></a>
     <button id="bSet" class="round" aria-label="设置"></button>
     <button id="bMode" class="switch" role="switch" aria-label="晚上模式"><i></i></button>
     <div id="card"><b id="lvName">第 1 关</b><span id="hearts" role="img"></span></div>

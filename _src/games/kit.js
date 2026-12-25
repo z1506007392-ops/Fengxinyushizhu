@@ -4,7 +4,7 @@ const INK='#3c3230',SOFT='#6d5b55',CARD='#fffaf0',EDGE='#dfcfb8',RED='#d63f35',S
 const FONT='ui-rounded,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif';
 const TAU=Math.PI*2,clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t,ease=t=>1-Math.pow(1-clamp(t,0,1),3),inout=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 const calm=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches);
-let W=0,H=0,DPR=1,CW=0,X0=0,TH=54,ST=0,SB=0,now=0,wakeUntil=0;
+let W=0,H=0,DPR=1,CW=0,X0=0,TH=54,ST=0,SB=0,now=0,wakeUntil=0,due=0;
 
 function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}}
 function mix(arr,r){for(let i=arr.length-1;i>0;i--){const j=Math.floor(r()*(i+1)),t=arr[i];arr[i]=arr[j];arr[j]=t}return arr}
@@ -36,7 +36,7 @@ const SET_ROWS=[{t:'声音',get:()=>soundOn,set:v=>setSound(v)},{t:'震动',get:
 function setSound(v){soundOn=v;store.set('sound',v);if(v){unlock();setTimeout(sfx.tap,60)}}
 
 function say(t){if(live&&live.textContent!==t)live.textContent=t}
-function poke(ms){wakeUntil=Math.max(wakeUntil,now+(ms||400))}
+function poke(ms){due=Math.max(due,ms||400)} // 从下一帧起算：手机卡住、帧来晚了，也至少画一次
 
 // 画图小工具
 function rr(x,y,w,h,r){r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
@@ -167,6 +167,7 @@ document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden)game
 let last=0;
 function frame(t){
   requestAnimationFrame(frame);now=t;const dt=last?clamp((t-last)/1000,0,.05):.016;last=t;
+  if(due){wakeUntil=Math.max(wakeUntil,t+due);due=0}
   if(t>wakeUntil&&!(game.busy&&game.busy()))return;
   g.setTransform(DPR,0,0,DPR,0,0);hits=[];g.globalAlpha=1;
   game.step(dlg?0:dt);game.draw(dt);drawBits(dt);if(dlg)drawDlg();

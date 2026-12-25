@@ -85,7 +85,7 @@ function crack(x,y,r){ // 旁边有点心变大，焦饼就碎掉
 }
 function made(k){
   if(k>topMade){topMade=k;store.set('snack.top',k)}
-  if(k===P.goal&&!S.over){S.over=3;danger=false;const lv=S.lv;if(lv+1>topLv){topLv=lv+1;store.set('snack.lv',topLv)}store.set('snack.now',null);confetti(70);sfx.win();setTimeout(()=>winDlg(lv),1100)}
+  if(k===P.goal&&!S.over){S.over=3;danger=false;const lv=S.lv;if(lv+1>topLv){topLv=lv+1;store.set('snack.lv',topLv)}store.set('snack.now',null);confetti(70);sfx.win();setTimeout(()=>{if(S.over===3)winDlg(lv)},1100)}
 }
 function winDlg(lv){
   const p=plan(lv+1);open({title:'第 '+lv+' 关，'+KIND[P.goal].n+'出笼了',body:[lv===1?'教学结束，下一关开始难很多。要做出'+KIND[p.goal].n+'，放的个数有限。黑乎乎的焦饼不能合，在它旁边合出点心就会碎。':P.limit?'还剩 '+leftN()+' 个没用上。':''].filter(Boolean),picH:128,pic:()=>art(P.goal,54),btns:[{t:'下一关',fn:()=>start(lv+1)}]});

@@ -76,7 +76,7 @@ function choose(i,fromSide){
   tray.splice(at,0,i);fly.push({i,x:a.x,y:a.y,s:a.s,t:0,d:.2});
   const same=tray.filter(q=>T[q].k===T[i].k);tone(NOTE[same.length-1],.1,{vol:.1});say(NAMES[T[i].k]+'，槽里第'+same.length+'个');
   if(same.length===3){tray=tray.filter(q=>!same.includes(q));puffs.push({ids:same,at,t:0,kept:tray.slice()});buzz(25);[0,2,4].forEach((n,q)=>tone(NOTE[n+1],.16,{at:.2+q*.06,vol:.12}))}
-  if(!leftN()&&!tray.length){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('sew.top',maxLv)}setTimeout(()=>{confetti(80);sfx.win()},420);setTimeout(winDlg,1100)}
+  if(!leftN()&&!tray.length){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('sew.top',maxLv)}setTimeout(()=>{if(done){confetti(80);sfx.win()}},420);setTimeout(winDlg,1100)}
   else if(tray.length>=SLOT){over=true;setTimeout(()=>{if(over){sfx.lose();loseDlg()}},420)}
   save();poke(900);
 }
@@ -96,7 +96,7 @@ function reshuffle(){
   sfx.no();
 }
 let spin=-9999,hintMsg='',hintT=-9999;
-function winDlg(){const n=lv;open({title:'第 '+n+' 关，收拾干净了',body:[],picH:84,pic:()=>{[0,5,9].forEach((k,i)=>{g.save();g.translate((i-1)*70,0);g.rotate((i-1)*.12);tile(k,-30,-30,60,true);g.restore()})},btns:[{t:'下一关',fn:()=>begin1(n+1)}]})}
+function winDlg(){if(!done)return;const n=lv;open({title:'第 '+n+' 关，收拾干净了',body:[],picH:84,pic:()=>{[0,5,9].forEach((k,i)=>{g.save();g.translate((i-1)*70,0);g.rotate((i-1)*.12);tile(k,-30,-30,60,true);g.restore()})},btns:[{t:'下一关',fn:()=>begin1(n+1)}]})}
 function loseDlg(){
   const b=[];if(outs)b.push({t:'移出 3 个，接着玩',fn:moveOut});if(undos&&past.length)b.push({t:'撤回一步',alt:b.length>0,fn:undo});
   if(!b.length&&!revived)b.push({t:'再给一次移出',fn(){revived=true;outs=1;moveOut()}});
@@ -107,14 +107,14 @@ function openMenu(){
     rows:SET_ROWS,btns:[{t:'接着玩'},{t:'这关重来',alt:true,fn:()=>begin1(lv)}].concat(lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
-  busy:()=>!dlg&&lv===1&&!done,save,
+  save,
   down(x,y){
-    if(over||done||now-spin<350)return;
+    if(over||done||now-spin<350||!calm&&now-enter<600)return; // 东西还在往下落、没显出来，先不让点
     for(let q=side.length-1;q>=0;q--){const p=sidePos(q);if(x>=p.x&&x<=p.x+p.s&&y>=p.y&&y<=p.y+p.s){choose(side[q],true);return}}
     let m=-1;for(let i=0;i<T.length;i++)if(on[i]){const p=tilePos(T[i]);if(x>=p.x&&x<=p.x+p.s&&y>=p.y&&y<=p.y+p.s&&(m<0||T[i].z>T[m].z))m=i}
     if(m<0)return;if(isFree(m))choose(m);else{buzz(20);bump={i:m,t:now};sfx.no();poke(300)}
   },
-  step(dt){fly=fly.filter(f=>(f.t+=dt)<f.d);puffs=puffs.filter(p=>(p.t+=dt)<.5);if(fly.length||puffs.length)poke(100)},
+  step(dt){fly=fly.filter(f=>(f.t+=dt)<f.d);puffs=puffs.filter(p=>(p.t+=dt)<.5);if(dt&&(fly.length||puffs.length))poke(100)},
   draw
 };
 

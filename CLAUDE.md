@@ -1,6 +1,6 @@
 # 手机小网站：点菜和小游戏
 
-一个放在 GitHub Pages 上的手机网站：首页两个入口，一个点菜，一个小游戏列表（四个游戏）。推到 `main` 就会自动发布，没有别的发布步骤，地址看 `CNAME`。
+一个放在 GitHub Pages 上的手机网站：首页两个入口，一个点菜，一个小游戏列表（五个游戏）。推到 `main` 就会自动发布，没有别的发布步骤，地址看 `CNAME`。
 
 跟用户说话用中文，随意、简短，少用表情。用户不会编程，也不想多动手：设计和细节自己定，只有要用户决定或只有用户能做的事才问。网页上的字也都是中文，口语、短。
 
@@ -11,7 +11,7 @@
 - **推之前先拉最新的 `main`。** 别的会话可能也在改这个仓库。
 - **这是公开仓库。** 点菜记录、口令、密码、密钥、服务器 IP、邮箱、备份、任何人的私事都不能放进来，提交说明里也不行。不要问用户进门密码是什么。
 - **先别把仓库改成私有。** 服务器上的一行更新命令要直接克隆它，免费账号的 GitHub Pages 也只发公开仓库。
-- **不动 `yarn/`。** 「线头快跑」是在别处做的，这里没有拆开的源码，`yarn/index.html` 就是全部。
+- **不动 `yarn/`。** 「线头快跑」是在别处做的，这里没有拆开的源码，`yarn/index.html` 就是全部。只按用户要求加过左上角的返回按钮（`#home`，设置挪到它下面）；要是别处又整个换了新版，记得补回来。
 - 强推、改历史、删文件夹之前先问用户。
 
 ## 哪个文件改哪里
@@ -27,6 +27,7 @@
 | `snack/` 点心滚滚 | 打包 | `_src/games/snack.js`，公共的在 `kit.js`、`shell.html` |
 | `juice/` 果汁分分瓶 | 打包 | `_src/games/juice.js`，同上 |
 | `sew/` 叠叠针线盒 | 打包 | `_src/games/sew.js`，同上 |
+| `tiles/` 麻将对对收 | 打包 | `_src/games/tiles.js`，同上；牌面上的字是 `glyphs.py` 从开源字体里抠的轮廓 |
 | `games/index.html` 小游戏列表 | 直接改 | 就是它自己，里面有注释标出新游戏加在哪 |
 | `config.js` 点菜单发到哪台服务器 | 直接改 | 就是它自己，只有一行 |
 | `yarn/index.html` 线头快跑 | 不改 | |
@@ -40,7 +41,7 @@
 
 ```bash
 node _src/games/build.mjs --check && python3 _src/space/build.py --check   # 动手前先跑，应该全是「一致」
-node _src/games/build.mjs          # 打包三个游戏
+node _src/games/build.mjs          # 打包四个游戏
 python3 _src/space/build.py        # 打包首页、点菜、查看页和 door.js
 ```
 
@@ -52,15 +53,15 @@ python3 _src/space/build.py        # 打包首页、点菜、查看页和 door.j
 
 ## 测试
 
-先装一次测试用的东西：`cd _src && npm install`（Node 22.22 以上）。装出来的 `node_modules` 不进仓库。装好以后都在 `_src` 里跑，测的是打包好的成品，所以先打包：
+先装一次测试用的东西：`cd _src && npm install`（Node 22.22.2 以上）。装出来的 `node_modules` 不进仓库。装好以后都在 `_src` 里跑，测的是打包好的成品，所以先打包：
 
 ```bash
-npm run test:games     # 三个游戏：关卡都能过、通关、输、续玩、坏存档、各种屏幕大小
+npm run test:games     # 四个游戏：关卡都能过、通关、输、续玩、坏存档、各种屏幕大小
 npm run test:space     # 点菜页、查看页、进门密码，接本机起的真后端
 npm run test:server    # 下单邮件和进门密码的后端，只用 Python，不用装东西；要 Linux 或 macOS
 ```
 
-- `games/tests/` 里还有几个调难度用的：`snackbot.js`、`naive.js`、`sewmc.js`、`seeds.js`，每个文件第一行写了怎么用。
+- `games/tests/` 里还有几个调难度用的：`snackbot.js`、`naive.js`、`sewmc.js`、`seeds.js`、`tilesbot.js`，每个文件第一行写了怎么用。
 - 游戏测试会把截图存到系统临时目录的 `game-shots/`，改了画面就打开看看。
 - `server-tests/container-*.sh` 会真的安装、更新、卸载后端，**只能在用完就扔的容器里跑，绝不能在服务器上跑**。
 
@@ -68,7 +69,7 @@ npm run test:server    # 下单邮件和进门密码的后端，只用 Python，
 
 - 本机看：在根目录 `python3 -m http.server 8000`，再开 `http://localhost:8000/`。后端只认正式网址，所以本机连不上它，点菜页只剩复制，这是正常的。
 - 线上的页面有进门密码。要在线上测就请用户自己输，别问密码。
-- `_src/games/tests/live-test-page.html` 能在真浏览器里自动玩一遍：复制成 `t2/index.html`，本机打开 `/t2/?g=sew&s=375x667`（`g` 换成 `snack`、`juice`、`sew`）。它会清掉这个浏览器里的游戏存档。用完把 `t2/` 删掉，别提交。
+- `_src/games/tests/live-test-page.html` 能在真浏览器里自动玩一遍：复制成 `t2/index.html`，本机打开 `/t2/?g=sew&s=375x667`（`g` 换成 `snack`、`juice`、`sew`、`tiles`）。它会清掉这个浏览器里的游戏存档。用完把 `t2/` 删掉，别提交。
 
 踩过的坑：游戏脚本里不能有叫 `top` 的全局变量，它和浏览器的 `window.top` 撞名，页面直接打不开，而 Node 里的测试当时没发现。`name`、`parent`、`status`、`location` 这类名字也一样别用。
 
@@ -98,7 +99,7 @@ npm run test:server    # 下单邮件和进门密码的后端，只用 Python，
 3. 在 `games/index.html` 注释标明的位置加一个游戏盒。
 4. 照 `tests/play-juice.js` 补测试，再到真浏览器里玩第 1、2 关。
 
-改关卡要小心：`snack.js` 的 `LIMIT`、`juice.js` 和 `sew.js` 的 `HARD` 都是程序跑出来的，动了物理、点心大小或关卡规则就得重新算、重新验证，不然可能有关过不了。
+改关卡要小心：`snack.js` 的 `LIMIT`、`juice.js`、`sew.js` 和 `tiles.js` 的 `HARD` 都是程序跑出来的，动了物理、点心大小或关卡规则就得重新算、重新验证，不然可能有关过不了。
 
 加一道菜：`dishes.js` 里照着加一条（最上面的注释写了每个字段），再在 `art.js` 里给同一个编号画一张。
 

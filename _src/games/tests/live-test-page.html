@@ -1,14 +1,19 @@
 <!DOCTYPE html><html><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>t2</title><style>body{margin:0;background:#999;display:flex;gap:8px;font:13px/1.4 sans-serif}iframe{border:0;flex:none;background:#fff}pre{white-space:pre-wrap;margin:4px;flex:1}</style></head><body><iframe id="f"></iframe><pre id="o" role="log"></pre><script>
 const q=new URLSearchParams(location.search),[w,h]=(q.get('s')||'375x667').split('x'),name=q.get('g')||'sew',f=document.getElementById('f'),o=document.getElementById('o');f.width=w;f.height=h;f.title='game';
-const log=s=>{o.textContent+=s+'\n'},wait=ms=>new Promise(r=>setTimeout(r,ms));let errs=0;
+const log=s=>{o.textContent+=s+'\n'},wait=ms=>new Promise(r=>setTimeout(r,ms));let errs=0;const cost={n:0,sum:0,max:0};
 const ev=s=>f.contentWindow.eval(s),J=s=>JSON.parse(ev('JSON.stringify('+s+')'));
-function go(u){return new Promise(r=>{f.onload=()=>{f.contentWindow.addEventListener('error',e=>{errs++;log('ERR '+e.message+' '+e.lineno)});r()};f.src=u+(u.endsWith('/')?'?v='+Date.now():'')})}
+function go(u){return new Promise(r=>{f.onload=()=>{const w=f.contentWindow,due=new Set();w.requestAnimationFrame=c=>{if(due.has(c))return;due.add(c);setTimeout(()=>{due.delete(c);const t0=performance.now();c(w.performance.now());const d=performance.now()-t0;if(d>.5){cost.n++;cost.sum+=d;cost.max=Math.max(cost.max,d)}},14)};if(u.endsWith('/'))try{w.eval('requestAnimationFrame(frame)')}catch(e){}/* 有的浏览器把小窗降到每秒一帧甚至停下，这里自己按节拍走 */w.addEventListener('error',e=>{errs++;log('ERR '+e.message+' '+e.lineno)});r()};f.src=u+(u.endsWith('/')?'?v='+Date.now():'')})}
 function pe(t,x,y){const p=f.contentDocument.getElementById('pad');(t==='pointerdown'?p:f.contentWindow).dispatchEvent(new f.contentWindow.PointerEvent(t,{pointerId:7,clientX:x,clientY:y,bubbles:true,cancelable:true}))}
 async function tap(x,y,d){pe('pointerdown',x,y);await wait(40);pe('pointerup',x,y);await wait(d||60)}
 async function btn(id,d){for(let i=0;i<30;i++){const b=J(`hits.filter(b=>b.id==='${id}').pop()||null`);if(b){await tap(b.x+b.w/2,b.y+b.h/2,d);return}await wait(100)}throw Error('no '+id)}
 const ok=(c,m)=>log((c?'ok  ':'BAD ')+m);
 async function until(c,ms){const t=Date.now();while(Date.now()-t<ms){if(ev(c))return true;await wait(80)}return false}
 const G={
+ async tiles(){const tapT=async i=>{const p=J(`(()=>{const p=tilePos(T[${i}]);return[p.x+p.s/2,p.y+p.s*RATIO/2]})()`);await tap(p[0],p[1],90)};
+  await wait(900);await tapT(1);ok(ev('on[1]'),'左右贴住的点不动');for(const i of J('make(1).seq'))await tapT(i);ok(await until('!!dlg&&done',4000),'第1关过关弹窗');await btn('dlg0',1000);ok(ev('lv')===2,'到第2关');
+  const s=J('make(2).seq');for(const i of s.slice(0,41))await tapT(i);const a=ev('JSON.stringify([on,tray])');await go('../tiles/');await wait(900);ok(ev('JSON.stringify([on,tray])')===a,'第2关玩一半刷新还在，剩'+ev('leftN()'));if(q.get('hold'))return;
+  const t0=performance.now();await btn('hint',20);ok(ev('glow.length>0'),'提示，'+Math.round(performance.now()-t0)+' 毫秒');for(const i of s.slice(41))await tapT(i);ok(await until('!!dlg&&done',4000),'第2关过关');await btn('dlg0',1000);ok(ev('lv')===3,'到第3关');
+  for(let k=0;k<60&&!ev('over');k++)await tapT(ev('(()=>{const c=tray.map(i=>T[i].k),f=T.map((t,i)=>i).filter(isFree),g=f.filter(i=>!c.includes(T[i].k));return(g.length?g:f)[0]})()'));ok(await until('over&&!!dlg',2000),'乱点输了有弹窗：'+ev('dlg&&dlg.title'));await btn('dlg1',1000);ok(!ev('over')&&ev('tray.length')===0&&ev('mixes')===0,'洗牌接着玩');await btn('undo',100)},
  async sew(){const tapT=async i=>{const p=J(`(()=>{const s=side.indexOf(${i});const p=s>=0?sidePos(s):tilePos(T[${i}]);return[p.x+p.s/2,p.y+p.s/2]})()`);await tap(p[0],p[1],110)};
   await wait(900);for(const i of J('make(1).seq'))await tapT(i);ok(await until('!!dlg&&done',4000),'第1关过关弹窗');await btn('dlg0',1000);ok(ev('lv')===2,'到第2关');
   const s=J('make(2).seq');for(const i of s.slice(0,33))await tapT(i);const a=ev('JSON.stringify([on,tray])');await go('../sew/');await wait(900);ok(ev('JSON.stringify([on,tray])')===a,'第2关玩一半刷新还在，剩'+ev('leftN()'));if(q.get('hold'))return;
@@ -24,8 +29,8 @@ const G={
    S=keep.S;combo=keep.combo;comboT=keep.comboT;merged=keep.merged;topMade=keep.topMade;tone=old.tone;buzz=old.buzz;confetti=old.confetti;floater=old.floater;made=old.made;crack=old.crack;return bx}`);
   let half=false;const n0=ev('S.drops');for(let k=0;k<90&&!ev('S.over>0||!!dlg');k++){await until('cool<=0||S.over>0||!!dlg',3000);if(ev('S.over>0||!!dlg'))break;await dropAt(ev('think()'));if(q.get('hold')&&k===24)return}
   ok(await until('!!dlg',4000),'第2关结束：'+ev('dlg&&dlg.title')+'，放了'+ev('S.drops')+'个');if(ev('S.over')!==3){await btn('dlg0',900);for(let k=0;k<12&&!ev('S.over>0||!!dlg');k++){await until('cool<=0||!!dlg',3000);await dropAt(ev('think()'))}await until('!!dlg',5000);log('接着玩以后：'+ev('dlg&&dlg.title'))}}};
-(async()=>{try{for(const k of Object.keys(localStorage))if(k.startsWith('mini.'))localStorage.removeItem(k);await go('../'+name+'/');const t0=performance.now();let n=0;(function c(){n++;requestAnimationFrame(c)})();
- log(name+' '+ev('W+"x"+H'));await G[name]();log('平均帧率 '+Math.round(n/(performance.now()-t0)*1000));if(q.get('hold')){log('HOLD errs='+errs);return}
+(async()=>{try{for(const k of Object.keys(localStorage))if(k.startsWith('mini.'))localStorage.removeItem(k);await go('../'+name+'/');
+ log(name+' '+ev('W+"x"+H'));await G[name]();log('画一帧平均 '+(cost.sum/cost.n).toFixed(1)+' 毫秒，最久 '+Math.round(cost.max));if(q.get('hold')){log('HOLD errs='+errs);return}
  await go('../'+name+'/');await wait(700);if(ev('!!dlg'))ev('shut()');await wait(200);await btn('menu',400);await btn('row1',200);await btn('row0',200);await go('../'+name+'/');await wait(500);ok(ev('buzzOn===false&&soundOn===false'),'震动和声音关掉后刷新还是关的');if(ev('!!dlg'))ev('shut()');await btn('menu',400);await btn('row1',200);await btn('row0',200);ok(ev('buzzOn&&soundOn'),'再打开');await btn('dlg0',300);
  const p=new Promise(r=>f.onload=r);await btn('home',50);await p;ok(f.contentWindow.location.pathname.endsWith('/games/'),'返回按钮回到 '+f.contentWindow.location.pathname);log('DONE errs='+errs)}catch(e){log('STOP '+e.message+' errs='+errs)}})();
 </script></body></html>

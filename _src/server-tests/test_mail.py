@@ -77,7 +77,7 @@ assert O([M],dev="cccccccccccc")["ok"];time.sleep(1);assert n()==0;assert api("G
 assert "亲手" in cli("mail-setup",ok=False)
 c,o=tty("mail-setup",[("Gmail",TO),("密钥","re_full_access_key")]);assert c and "太大" in o and not os.path.exists(T+"/mail.json")
 c,o=tty("mail-setup",[("Gmail",TO),("密钥","re_wrong_wrong1")]);assert c and "不认" in o and not os.path.exists(T+"/mail.json")
-c,o=tty("mail-setup",[("Gmail","x"),("不像邮箱",TO),("密钥","hello"),("不像 Resend",SECRET)]);assert c==0,o;assert SECRET not in o;assert oct(os.stat(T+"/mail.json").st_mode)[-3:]=="640"
+c,o=tty("mail-setup",[("Gmail","x"),("不像邮箱",TO),("密钥","hello"),("什么都不显示",SECRET)]);assert c==0,o;assert SECRET not in o;assert oct(os.stat(T+"/mail.json").st_mode)[-3:]=="640"
 assert json.load(open(T+"/mail.json"))["from"]=="order@fengxinyushizhu.xin";print("2 设置：不回显、权限太大和错的密钥不存 OK")
 cli("mail-test");assert n()==1 and "测试" in R.sent[0]["subject"];print("3 测试邮件 OK")
 time.sleep(.5);assert n()==1

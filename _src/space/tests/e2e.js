@@ -1,14 +1,16 @@
 // 页面 + 真后端（本机）一起跑
-const {JSDOM,VirtualConsole}=require('jsdom'),fs=require('fs'),{spawn,execFileSync}=require('child_process'),assert=require('assert');
+const {JSDOM,VirtualConsole}=require('jsdom'),fs=require('fs'),{spawn,execFileSync}=require('child_process'),assert=require('assert'),{Path2D}=require('@napi-rs/canvas');
 const R=require('path').join(__dirname,'../../../'),T=fs.mkdtempSync(require('path').join(require('os').tmpdir(),'e2e-')),P=18999,API='http://127.0.0.1:'+P,env={...process.env,DIANCAI_CONFIG:T+'/c.json'};
 fs.writeFileSync(T+'/c.json',JSON.stringify({db:T+'/o.db',backups:T+'/b',port:P,site:'https://site.test',origins:['https://site.test'],rate_per_minute:500}));
 const links=execFileSync('python3',['-I',R+'server/diancai.py','init'],{env}).toString(),W=/menu\/(#k=\S+)/.exec(links)[1],V=/orders\/(#k=\S+)/.exec(links)[1];
 let srv;const up=()=>new Promise(r=>{srv=spawn('python3',['-I',R+'server/diancai.py','serve'],{env});srv.stdout.once('data',r);srv.stderr.pipe(process.stderr)}),down=()=>new Promise(r=>{srv.once('exit',r);srv.kill()});
-const wait=t=>new Promise(r=>setTimeout(r,t));let hits=0,drop=0,oldsrv=false;const DOOR=fs.readFileSync(R+'door.js','utf8');
-function open(page,hash,store,sec=true){const vc=new VirtualConsole();vc.on('jsdomError',e=>console.log('PAGE ERR',e.message.slice(0,200)));
+const nap=t=>new Promise(r=>setTimeout(r,t));let flying=0,pageErr=0;
+// 至少等 t 毫秒，再等到发出去的请求都有了回音；机器慢的时候就多等一会儿，最多 20 秒
+const wait=async t=>{await nap(t);const t0=Date.now();for(let quiet=0;quiet<3;){quiet=flying?0:quiet+1;if(Date.now()-t0>2e4)throw Error('请求 20 秒没回音');await nap(10)}};let hits=0,drop=0,oldsrv=false;const DOOR=fs.readFileSync(R+'door.js','utf8');
+function open(page,hash,store,sec=true){const vc=new VirtualConsole();vc.on('jsdomError',e=>pageErr++||console.log('PAGE ERR',e.message.slice(0,200)));
  const h=fs.readFileSync(R+page+'/index.html','utf8').replace(/<script src="(\.\.\/)?config.js"><\/script>/,`<script>window.SPACE_API="${API}"</script>`).replace(/<script src="(\.\.\/)?door.js"><\/script>/,()=>'<script>'+DOOR+'</script>');
- const d=new JSDOM(h,{url:'https://site.test/x/'+page+'/'+hash,runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){for(const k in store||{})w.localStorage.setItem(k,store[k]);
-  w.fetch=async(u,o)=>{hits++;if(oldsrv&&/door/.test(u))u+='-none';const r=await fetch(u,{method:o.method,headers:{...o.headers,Origin:'https://site.test'},body:o.body});if(drop){drop--;throw new TypeError('lost reply')}return r};w.scrollTo=()=>{};w.document.execCommand=()=>true}});
+ const d=new JSDOM(h,{url:'https://site.test/x/'+page+'/'+hash,runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){w.Path2D=Path2D;for(const k in store||{})w.localStorage.setItem(k,store[k]);
+  w.fetch=async(u,o)=>{hits++;if(oldsrv&&/door/.test(u))u+='-none';flying++;let r;try{r=await fetch(u,{method:o.method,headers:{...o.headers,Origin:'https://site.test'},body:o.body});const b=await r.arrayBuffer();r=new Response(r.status===204?null:b,{status:r.status,headers:r.headers})}finally{setTimeout(()=>flying--)}if(drop){drop--;throw new TypeError('lost reply')}return r};w.scrollTo=()=>{};w.document.execCommand=()=>true}});
  const w=d.window;return{w,$:s=>w.document.querySelector(s),dump:()=>({...w.localStorage}),store:()=>{const o={};for(let i=0;i<w.localStorage.length;i++){const k=w.localStorage.key(i);o[k]=w.localStorage.getItem(k)}return o}}}
 (async()=>{await up();
  let m=open('menu',W);await wait(300);assert.equal(m.w.location.hash,'','口令已从地址栏清掉');assert(m.$('#toast').textContent.includes('记住了'));
@@ -41,15 +43,15 @@ function open(page,hash,store,sec=true){const vc=new VirtualConsole();vc.on('jsd
  o.$('#again').click();await wait(250);assert(o.$('#list').textContent.includes('改成不点了'));assert(/域名还没验证好/.test(o.$('#state').textContent));console.log('11 不点了、邮件卡住提示 OK');
  // 进门密码
  const pw=(w,rot)=>execFileSync('python3',['-c',`import sys,importlib.util as u;s=u.spec_from_file_location('d',sys.argv[1]);d=u.module_from_spec(s);s.loader.exec_module(d);d.save_private(d.DOOR_CONFIG,{'salt':'ab'*16,'hash':d.stretch(sys.argv[2],'ab'*16),'pass':sys.argv[3]})`,R+'server/diancai.py',w,rot],{env});
- const shut=p=>p.w.document.documentElement.classList.contains('door-shut'),gate=p=>p.$('#door'),type=async(p,v)=>{p.$('#door input').value=v;p.$('#door button').click();await wait(900)};
- const PAGES=['.','games','menu','snack','juice','sew'];
- for(const g of PAGES){const p=open(g,'');await wait(150);assert(!shut(p)&&!gate(p),g);assert.equal(p.store()['space.door'],'off');p.w.close()}console.log('12 没设密码：六个页面照常开 OK');
+ const shut=p=>p.w.document.documentElement.classList.contains('door-shut'),gate=p=>p.$('#door'),type=async(p,v)=>{p.$('#door input').value=v;p.$('#door button').click();const t0=Date.now();while(gate(p)&&(p.$('#door button').disabled||!p.$('#door p').textContent)){if(Date.now()-t0>2e4)throw Error('门 20 秒没反应');await nap(20)}};
+ const PAGES=['.','games','menu','snack','juice','sew','tiles'];
+ for(const g of PAGES){const p=open(g,'');await wait(150);assert(!shut(p)&&!gate(p),g);assert.equal(p.store()['space.door'],'off');p.w.close()}console.log('12 没设密码：七个页面照常开 OK');
  oldsrv=true;{const p=open('.','');await wait(150);assert(!shut(p)&&!gate(p));p.w.close()}oldsrv=false;console.log('13 旧版服务器：照常开 OK');
  pw('五月的西瓜','P'.repeat(32));
  for(const g of PAGES){const p=open(g,'');assert(shut(p),g);await wait(150);assert(shut(p)&&gate(p),g);p.w.close()}
  {const p=open('.','',{'space.door':'off'});assert(!shut(p));await wait(150);assert(gate(p)&&shut(p));p.w.close()}
  {const p=open('orders','#k='+'P'.repeat(32));await wait(250);assert(!gate(p));assert(/点菜用的|看菜单要用/.test(p.$('#state').textContent),p.$('#state').textContent);p.w.close()}
- console.log('14 设了密码：六个页面都先看到门；进门的口令看不了点菜记录 OK');
+ console.log('14 设了密码：七个页面都先看到门；进门的口令看不了点菜记录 OK');
  let dr=open('menu','');await wait(150);await type(dr,'');assert(/先输/.test(dr.$('#door p').textContent));await type(dr,'不对的密码');assert(/不对/.test(dr.$('#door p').textContent)&&shut(dr));await type(dr,' 五月的 西瓜');assert(!gate(dr)&&!shut(dr));
  dr.$('.add[data-id=mifan]').click();dr.w.location.hash='slip';await wait(60);[...dr.w.document.querySelectorAll('.slipfoot button')].find(b=>b.textContent==='发出去').click();await wait(250);assert(/发出去了/.test(dr.$('.state').textContent));console.log('15 输错有提示；输对直接能发 OK');
  const ds=dr.store();assert(!Object.values(ds).some(v=>v.includes('西瓜')));
@@ -62,4 +64,4 @@ function open(page,hash,store,sec=true){const vc=new VirtualConsole();vc.on('jsd
  console.log('16 点菜链接不问密码；错链接要密码；换点菜链接不影响输过密码的 OK');
  await down();{const p=open('games','',ds);await wait(150);assert(!gate(p)&&!shut(p));p.w.close();const q=open('.','',{'space.door':'on'});await wait(150);assert(gate(q));await type(q,'五月的西瓜');assert(/连不上/.test(q.$('#door p').textContent));q.w.close();const z=open('.','');await wait(150);assert(!gate(z)&&!shut(z));z.w.close()}await up();console.log('17 服务器停了：进过门的照样用 OK');
  pw('换成别的了','Q'.repeat(32));{const p=open('menu','#slip',ds);assert(!shut(p));await wait(300);assert(gate(p)&&/换过/.test(p.$('#door p').textContent));await type(p,'换成别的了');assert(!gate(p));assert(p.$('.slipfoot').textContent.includes('发出去'));p.w.close()}console.log('18 换了密码要重输，菜还在 OK');
- await down();fs.rmSync(T,{recursive:true});process.exit(0)})().catch(e=>{console.error('FAIL',e.message);srv&&srv.kill();process.exit(1)});
+ await down();fs.rmSync(T,{recursive:true});assert.equal(pageErr,0,'页面脚本报错');process.exit(0)})().catch(e=>{console.error('FAIL',e.message);srv&&srv.kill();process.exit(1)});

@@ -40,11 +40,12 @@ function make(lv){
 let lv=1,B=[],known=[],past=[],hints=3,extra=1,sel=-1,anim=null,queue=[],done=false,lifts=[],marks=store.get('juice.mark')===true,maxLv=store.get('juice.top')||1,glow=null,shown=-1,steps=0;
 function begin1(n){lv=n;B=make(n);known=B.map(b=>b.map((_,i)=>!cover(n)||i===b.length-1));past=[];hints=3;extra=1;reset();save()}
 function reset(){sel=-1;anim=null;queue=[];done=false;glow=null;lifts=B.map(()=>0);steps=past.length;if(W)layout();poke(600)}
-function save(){store.set('juice.now',{v:1,lv,B,known,past:past.slice(-60),hints,extra})}
+function save(){if(done){store.set('juice.now',null);return}store.set('juice.now',{v:1,lv,B,known,past:past.slice(-60),hints,extra})}
 function load(){
   const d=store.get('juice.now');
   try{if(d&&d.v===1&&d.lv>0&&Array.isArray(d.B)&&d.B.every(b=>Array.isArray(b)&&b.length<=CAP&&b.every(c=>COL[c]))&&d.known.length===d.B.length){
     const cnt={};d.B.forEach(b=>b.forEach(c=>cnt[c]=(cnt[c]||0)+1));if(Object.keys(cnt).length<2||Object.values(cnt).some(n=>n!==CAP))return false;
+    if(won(d.B)){maxLv=Math.max(maxLv,(d.lv|0)+1);store.set('juice.top',maxLv);store.set('juice.now',null);return false} // 已经分好的，直接去下一关
     lv=d.lv|0;B=d.B;known=d.known;past=Array.isArray(d.past)?d.past:[];hints=d.hints|0;extra=d.extra|0;reset();return true}}catch(e){}
   return false;
 }
@@ -73,15 +74,15 @@ function after(){
   if(dead(B))stuck();
 }
 let capT={};
-function winDlg(){const n=lv;open({title:'第 '+n+' 关，分好了',body:['用了 '+steps+' 步。'+(cover(n+1)?'下一关盖了布，只看得见最上面一层。':'')],picH:120,pic:()=>{const cs=[...new Set(B.flat())].slice(0,5);cs.forEach((c,i)=>{g.save();g.translate((i-(cs.length-1)/2)*42-14,-52);bottle(28,104,[c,c,c,c],null,0,true);g.restore()})},btns:[{t:'下一关',fn:()=>begin1(n+1)}]})}
+function winDlg(){if(!done)return;const n=lv;open({title:'第 '+n+' 关，分好了',body:['用了 '+steps+' 步。'+(cover(n+1)?'下一关盖了布，只看得见最上面一层。':'')],picH:120,pic:()=>{const cs=[...new Set(B.flat())].slice(0,5);cs.forEach((c,i)=>{g.save();g.translate((i-(cs.length-1)/2)*42-14,-52);bottle(28,104,[c,c,c,c],null,0,true);g.restore()})},btns:[{t:'下一关',fn:()=>begin1(n+1)}]})}
 function stuck(){
   const b=[];if(past.length)b.push({t:'撤回一步',fn:undo});if(extra)b.push({t:'加一个空瓶',alt:b.length>0,fn:addB});b.push({t:'这关重来',alt:true,fn:again});
   sfx.lose();open({title:'倒不动了',body:['剩下的怎么倒都凑不齐了。'],btns:b});
 }
-function undo(){if(anim)return;const p=past.pop();if(!p){sfx.no();return}while(p.B.length<B.length){p.B.push([]);p.known.push([])}B=p.B;
+function undo(){if(anim||done)return;const p=past.pop();if(!p){sfx.no();return}while(p.B.length<B.length){p.B.push([]);p.known.push([])}B=p.B;
   // 看见过的颜色不再盖回去
   known=p.known;sel=-1;queue=[];glow=null;steps=Math.max(0,steps-1);sfx.tap();save()}
-function addB(){if(anim)return;if(!extra){sfx.no();return}extra=0;B.push([]);known.push([]);lifts.push(0);layout();tone(700,.14,{to:1000});save()}
+function addB(){if(anim||done)return;if(!extra){sfx.no();return}extra=0;B.push([]);known.push([]);lifts.push(0);layout();tone(700,.14,{to:1000});save()}
 function again(){begin1(lv)}
 function hint(){
   if(anim||done)return;if(!hints){sfx.no();return}
@@ -95,9 +96,9 @@ function openMenu(){
     btns:[{t:'接着玩'},{t:'这关重来',alt:true,fn:again}].concat(maxLv>1&&lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:lv===1&&maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
-  busy:()=>!!anim||!dlg&&(glow||lv===1),save,
+  busy:()=>!dlg&&(!!anim||!!glow),save,
   step(dt){
-    for(let i=0;i<lifts.length;i++){const t=sel===i?1:0;if(Math.abs(lifts[i]-t)>.01){lifts[i]=lerp(lifts[i],t,Math.min(1,dt*18));poke(100)}else lifts[i]=t}
+    for(let i=0;i<lifts.length;i++){const t=sel===i?1:0;if(Math.abs(lifts[i]-t)>.01){lifts[i]=lerp(lifts[i],t,Math.min(1,dt*18));if(dt)poke(100)}else lifts[i]=t}
     if(anim&&dt){anim.t+=dt;if(anim.t>=anim.go+anim.flow+anim.back)after()}
   },draw
 };
