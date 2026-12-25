@@ -1,0 +1,2 @@
+# GitHub Pages 发布时用。说明文件不当网页发出去；_ 开头的文件夹本来就不发。
+exclude: [CLAUDE.md]

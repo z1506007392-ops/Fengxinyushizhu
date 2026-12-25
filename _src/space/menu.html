@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>菜谱</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#cfe7de">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%23d93a2e'/%3E%3Ccircle cx='12' cy='12' r='8.500' fill='%23fff'/%3E%3Ccircle cx='12' cy='12' r='4.500' fill='%23ffc53d'/%3E%3C/svg%3E">
+<script src="../config.js"></script><script src="../door.js"></script>
+<style>
+/*FONT*/
+:root{--ink:#35264a;--soft:#6b5f80;--red:#d93a2e;--leaf:#2f7d4f;--yolk:#ffc53d;--tile:#cfe7de;--tile2:#e3f2ec;--slip:#ffeef0;--rule:#eab3b5;--print:#b52a24;--pen:#2546b0;--sb:env(safe-area-inset-bottom);--st:env(safe-area-inset-top);--hand:"Space Hand","PingFang SC",sans-serif}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;-webkit-text-size-adjust:100%}
+body{background:var(--tile);color:var(--ink);font:16px/1.6 "PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif}
+button,input,textarea{font:inherit;color:inherit;border:0;background:none;border-radius:0;-webkit-appearance:none;appearance:none}
+button{cursor:pointer;touch-action:manipulation}
+a{color:inherit;text-decoration:none;touch-action:manipulation}
+:focus{outline:0}
+:focus-visible{outline:3px solid var(--pen);outline-offset:2px;border-radius:4px}
+h1:focus,h1:focus-visible{outline:0}
+img{display:block}
+#app{position:fixed;top:0;bottom:0;left:0;right:0;max-width:520px;margin:auto;overflow:hidden;background:#fff}
+.view{position:absolute;top:0;bottom:0;left:0;right:0;display:flex;flex-direction:column;background:#fff}
+.scroll{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.ico{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* 顶上：厨房的瓷砖墙 */
+.top{flex:none;position:relative;padding:calc(var(--st) + 4px) 16px 14px;background-color:var(--tile);background-image:linear-gradient(var(--tile2) 2px,transparent 2px),linear-gradient(90deg,var(--tile2) 2px,transparent 2px);background-size:26px 26px;border-bottom:8px solid #fff;box-shadow:0 1px 0 #dfe9e6}
+.bar{display:flex;align-items:center;justify-content:space-between}
+.link{display:inline-flex;align-items:center;gap:4px;min-height:44px;font-size:16px;color:var(--ink)}
+.top h1{font:400 32px/1.15 var(--hand);display:inline}
+.date{margin-left:10px;font-size:15px}
+
+/* 列表：左边分类，右边菜 */
+.shop{flex:1;display:flex;min-height:0}
+.rail{flex:none;width:86px;overflow-y:auto;background:#f0f5f4;padding:6px 0}
+.rail button{display:block;width:100%;min-height:52px;padding:6px 4px;font-size:15px;line-height:1.3;color:var(--soft);position:relative;text-align:center}
+.rail button[aria-current=true]{background:#fff;color:var(--ink);font-weight:600}
+.rail button[aria-current=true]::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:5px;border-radius:0 5px 5px 0;background:var(--red)}
+.list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;position:relative;padding-bottom:110px}
+.list h2{font:400 21px/1.2 var(--hand);padding:18px 14px 4px}
+.row{display:flex;align-items:center;position:relative}
+.row a{flex:1;display:flex;align-items:center;gap:12px;padding:9px 0 9px 12px}
+.row a:active{background:#f0f5f4}
+.row img{width:76px;height:76px;flex:none}
+.row b{display:block;font:400 20px/1.25 var(--hand)}
+.row span{display:block;font-size:13.5px;line-height:1.4;color:var(--soft);margin-top:2px}
+.row span+span{margin-top:1px}
+.hot{color:var(--red)}
+.add{flex:none;width:56px;height:64px;display:grid;place-items:center}
+.add i{width:34px;height:34px;border-radius:50%;border:2.5px solid var(--red);color:var(--red);display:grid;place-items:center;transition:transform .15s}
+.add i svg{width:18px;height:18px;stroke-width:3}
+.add .y{display:none}
+.add[aria-pressed=true] i{background:var(--red);color:#fff;animation:pop .25s}
+.add[aria-pressed=true] .y{display:block}.add[aria-pressed=true] .p{display:none}
+@keyframes pop{40%{transform:scale(1.22)}}
+
+/* 底下露出一截的点菜单 */
+.stub{position:absolute;left:10px;right:10px;bottom:0;z-index:3;display:flex;align-items:center;gap:12px;text-align:left;padding:18px 14px calc(12px + var(--sb)) 18px;color:var(--ink);filter:drop-shadow(0 -2px 5px rgba(53,38,74,.22))}
+.stub::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(circle at 8px 0,transparent 5px,var(--slip) 5.6px) 0 0/16px 100% repeat-x}
+.stub span{flex:1;overflow:hidden}
+.stub b{display:block;font:400 20px/1.25 var(--hand);color:var(--pen)}
+.stub small{display:block;font-size:13.5px;line-height:1.4;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{flex:none;background:var(--red);color:#fff;border-radius:22px;min-height:44px;padding:0 20px;display:inline-flex;align-items:center;justify-content:center;font-size:16px;font-weight:600}
+
+/* 菜的详情 */
+.hero{position:relative;padding:calc(var(--st) + 4px) 16px 0;background-color:var(--tile);background-image:linear-gradient(var(--tile2) 2px,transparent 2px),linear-gradient(90deg,var(--tile2) 2px,transparent 2px);background-size:26px 26px}
+.hero::after{content:"";position:absolute;left:0;right:0;bottom:0;height:86px;background:linear-gradient(#fff 9px,#b9733f 9px)}
+.hero img{position:relative;z-index:1;width:min(66vw,300px);height:min(66vw,300px);margin:-6px auto 0;padding-bottom:0}
+.body{padding:18px 20px 130px}
+.body h1{font:400 36px/1.15 var(--hand)}
+.lead{color:var(--soft);margin-top:4px}
+.facts{margin-top:10px;font-size:15px}
+.body h2{font:400 23px/1.2 var(--hand);margin:26px 0 6px}
+.ing{list-style:none}
+.ing li{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1.5px dotted #c9c1d6}
+.ing li span:last-child{text-align:right;color:var(--soft)}
+.steps{list-style:none;counter-reset:s}
+.steps li{counter-increment:s;position:relative;padding:8px 0 8px 40px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:7px;width:28px;height:28px;border-radius:50%;background:var(--yolk);text-align:center;font:400 18px/28px var(--hand)}
+.tip{background:#fff4d2;border-radius:10px;padding:12px 14px;margin-top:22px}
+.tip b{display:block}
+.fine{font-size:13.5px;color:var(--soft);margin-top:16px}
+.foot{position:absolute;left:0;right:0;bottom:0;z-index:3;padding:12px 16px calc(12px + var(--sb));background:#fff;box-shadow:0 -1px 0 #e4dfec;display:flex;gap:10px}
+.foot .pill{flex:1;min-height:50px;border-radius:25px;font-size:17px}
+.ghost{background:#fff;color:var(--ink);box-shadow:inset 0 0 0 2px #cdc4da}
+.foot .ghost{flex:0 0 auto;padding:0 20px}
+button:disabled{opacity:.55}
+
+/* 口味 */
+.taste{margin-top:20px;background:var(--slip);border-radius:10px;padding:12px 14px 14px}
+.taste p{font-size:15px;margin-bottom:8px}
+.chips{display:flex;flex-wrap:wrap;margin:-4px}
+.chips button{margin:4px;min-height:40px;padding:0 14px;border-radius:20px;background:#fff;box-shadow:inset 0 0 0 1.5px var(--rule);font-size:15px;color:var(--ink)}
+.chips button[aria-pressed=true]{background:var(--pen);color:#fff;box-shadow:none}
+.write{display:block;width:100%;min-height:44px;margin-top:8px;padding:9px 2px;border-bottom:1.5px solid var(--rule);font-size:16px;line-height:1.5;color:var(--pen);resize:none}
+.write::placeholder{color:#8b7480;opacity:1}
+.write:focus{border-color:var(--pen);outline:0}
+
+/* 点菜单：粉色复写纸，红字是印的，蓝字是写的 */
+.paperv{background:var(--tile)}
+.paper{position:relative;margin:6px 14px 24px;padding:22px 18px 26px;background:var(--slip);color:var(--print)}
+.paper::before,.paper::after{content:"";position:absolute;left:0;right:0;height:9px;background:radial-gradient(circle at 8px 0,transparent 5.5px,var(--slip) 6px) 0 0/16px 9px repeat-x;top:-9px}
+.paper::after{top:auto;bottom:-9px;transform:scaleY(-1)}
+.paper h1{font:400 34px/1.1 var(--hand);text-align:center;letter-spacing:.16em;padding-left:.16em}
+.paper .when{text-align:center;color:var(--pen);font-size:16px;margin:4px 0 14px}
+.meal{display:flex;justify-content:center;gap:8px;margin-bottom:14px}
+.meal button{min-height:40px;min-width:68px;border-radius:20px;font-size:15px;color:var(--print);box-shadow:inset 0 0 0 1.5px var(--rule)}
+.meal button[aria-pressed=true]{color:#fff;background:var(--pen);box-shadow:none}
+.lines{list-style:none;border-top:2px solid var(--print)}
+.lines li{border-bottom:1.5px solid var(--rule)}
+.ln{display:flex;align-items:center}
+.ln .no{flex:none;width:28px;font-size:15px}
+.ln .tx{flex:1;padding:10px 0;color:var(--pen);text-align:left}
+.ln .tx b{display:block;font:400 22px/1.25 var(--hand)}
+.ln .tx small{display:block;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.ln .tx .hint{color:var(--print);opacity:.85}
+.ln .rm{flex:none;width:44px;height:48px;display:grid;place-items:center;color:var(--print);margin-right:-10px}
+.ed{padding:0 0 14px 28px;color:var(--ink)}
+.none{padding:22px 0;text-align:center}
+.none a{display:inline-flex;align-items:center;min-height:44px;color:var(--pen);text-decoration:underline;text-underline-offset:4px}
+.fld{display:block;margin-top:16px;font-size:15px}
+.slipfoot{flex:none;background:#fff;padding:10px 16px calc(12px + var(--sb));box-shadow:0 -1px 0 #e4dfec}
+.slipfoot .pill{width:100%;min-height:50px;border-radius:25px;font-size:17px}
+.slipfoot .link{width:100%;justify-content:center;color:var(--pen)}
+.state{text-align:center;font-size:14px;line-height:1.45;color:var(--soft);padding-bottom:8px}
+.state.bad{color:var(--print)}
+
+/* 以前点的 */
+.past{padding:4px 14px 40px}
+.day{background:var(--slip);padding:14px 16px 16px;margin-top:14px;border-radius:3px}
+.day h2{font:400 20px/1.3 var(--hand);color:var(--print);margin-bottom:4px}
+.day p{color:var(--pen);overflow-wrap:anywhere}
+.day button{margin-top:10px;min-height:44px;padding:0 18px;border-radius:22px;background:#fff;box-shadow:inset 0 0 0 1.5px var(--rule);font-size:15px}
+.empty{text-align:center;padding:60px 24px;color:var(--ink)}
+
+/* 复制结果 */
+.mask{position:absolute;top:0;bottom:0;left:0;right:0;z-index:20;background:rgba(53,38,74,.5);display:flex;align-items:flex-end}
+.sheet{width:100%;max-height:88%;overflow-y:auto;background:#fff;border-radius:18px 18px 0 0;padding:20px 18px calc(16px + var(--sb));animation:rise .22s ease-out}
+@keyframes rise{from{transform:translateY(40px);opacity:.4}}
+.sheet h2{font:400 26px/1.25 var(--hand)}
+.sheet p{margin:4px 0 12px;color:var(--soft);font-size:15px}
+.sheet textarea{display:block;width:100%;height:190px;padding:12px;background:var(--slip);color:var(--pen);font-size:16px;line-height:1.6;border-radius:6px;resize:none;-webkit-user-select:text;user-select:text}
+.sheet .pill{width:100%;min-height:50px;border-radius:25px;margin-top:12px}
+.toast{position:absolute;left:50%;top:calc(var(--st) + 62px);transform:translateX(-50%);z-index:30;width:max-content;max-width:86%;background:var(--ink);color:#fff;border-radius:12px;padding:10px 18px;font-size:15px;line-height:1.45;text-align:center;pointer-events:none}
+.off{position:absolute;left:-9999px;top:0;width:1px;height:1px;font-size:16px;opacity:0}
+@media(max-width:359px){.rail{width:62px}.rail button{font-size:14px}.list h2{padding-left:10px}.row a{gap:8px;padding-left:8px}.row img{width:56px;height:56px}.row b{font-size:18px}.row span{font-size:13px}.add{width:48px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+<section class="view" id="v-list">
+ <header class="top">
+  <div class="bar"><a class="link" href="../"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.500 4L6.500 10L12.500 16"/></svg>首页</a><a class="link" href="#past">以前点的</a></div>
+  <h1 tabindex="-1">菜谱</h1><span class="date" data-date></span>
+ </header>
+ <div class="shop"><nav class="rail" id="rail" aria-label="分类"></nav><div class="list" id="list"></div></div>
+ <button class="stub" id="stub" type="button"><span><b id="stub-n"></b><small id="stub-t"></small></span><i class="pill" style="font-style:normal">看菜单</i></button>
+</section>
+<section class="view" id="v-dish" hidden></section>
+<section class="view paperv" id="v-slip" hidden></section>
+<section class="view paperv" id="v-past" hidden></section>
+<div id="pop"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+</div>
+<noscript><p style="padding:40px 20px">这个页面要打开 JavaScript 才能用。</p></noscript>
+
+<script>
+/*ART*/
+/*DISHES*/
+/*APP*/
+</script>
+</body>
+</html>

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>每天点的菜</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#cfe7de">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='4' y='2' width='16' height='20' fill='%23ffeef0' stroke='%23b52a24' stroke-width='1.500'/%3E%3Cpath d='M7 8h10M7 12h10M7 16h6' stroke='%232546b0' stroke-width='1.800'/%3E%3C/svg%3E">
+<style>
+/*FONT*/
+:root{--ink:#35264a;--soft:#6b5f80;--red:#d93a2e;--tile:#cfe7de;--slip:#ffeef0;--rule:#eab3b5;--print:#b52a24;--pen:#2546b0;--hand:"Space Hand","PingFang SC",sans-serif}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{min-height:100vh;background:var(--tile);color:var(--ink);font:16px/1.6 "PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif}
+button,input{font:inherit;color:inherit;border:0;background:none;border-radius:0;-webkit-appearance:none;appearance:none}
+button{cursor:pointer;touch-action:manipulation}
+:focus{outline:0}:focus-visible{outline:3px solid var(--pen);outline-offset:2px}
+main{max-width:520px;margin:auto;padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 40px)}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 4px}
+h1{font-size:28px;line-height:1.3}
+.btn{min-height:44px;padding:0 18px;border-radius:22px;background:#fff;font-size:15px}
+.main{background:var(--red);color:#fff;font-weight:600;width:100%;min-height:50px;border-radius:25px;margin-top:14px;font-size:17px}
+#state{padding:4px 4px 0;font-size:14px;color:#4f4366;white-space:pre-line}
+#state.bad{color:var(--print);font-size:15px}
+.day{background:var(--slip);margin-top:16px;padding:16px 18px 14px;border-radius:3px}
+.day h2{font-size:19px;color:var(--print);line-height:1.35}
+.day .t{font-size:13.5px;color:#8a4a50;margin-bottom:8px}
+.day ol{list-style:none;border-top:2px solid var(--print)}
+.day li{display:flex;border-bottom:1.5px solid var(--rule);color:var(--pen)}
+.no{flex:none;width:28px;padding-top:9px;color:var(--print);font-size:15px}
+.tx{flex:1;padding:8px 0;min-width:0;overflow-wrap:anywhere}
+.tx b{display:block;font:400 22px/1.3 var(--hand)}
+.tx small{display:block;font-size:15px;line-height:1.45}
+.how{flex:none;align-self:center;min-height:44px;display:flex;align-items:center;padding-left:12px;color:var(--print);font-size:15px;text-decoration:underline;text-underline-offset:4px}
+.day p{margin-top:9px;color:var(--pen);overflow-wrap:anywhere;white-space:pre-line}
+.day p i{font-style:normal;color:var(--print);font-size:15px;margin-right:8px}
+.gate{background:#fff;border-radius:14px;padding:20px 18px;margin-top:18px}
+.gate input{display:block;width:100%;min-height:48px;margin-top:12px;padding:0 12px;border-radius:8px;background:#f0f5f4;font-size:16px}
+.gate label{display:block;margin-top:14px;font-size:15px;color:var(--soft)}
+.mid{text-align:center;margin-top:20px}
+.out{display:block;margin:26px auto 0;min-height:44px;color:#4f4366;font-size:14px;text-decoration:underline;text-underline-offset:4px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>每天点的菜</h1><button class="btn" id="again" type="button" hidden>刷新</button></header>
+<p id="state" role="status" aria-live="polite"></p>
+<form class="gate" id="gate" hidden>
+<p>用装服务器时给的那条查看链接打开，就会记住这台设备。也可以把链接粘贴在这里。</p>
+<label for="code">查看链接或口令</label><input id="code" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+<button class="btn main" type="submit">打开</button>
+</form>
+<div id="list"></div>
+<div class="mid"><button class="btn" id="more" type="button" hidden>看更早的</button></div>
+<button class="out" id="out" type="button" hidden>让这台设备忘掉查看口令</button>
+</main>
+<noscript>这个页面要打开 JavaScript 才能用。</noscript>
+<script src="../config.js"></script>
+<script>
+(function(){
+'use strict';
+var CODE='space.orders.code',API=(typeof window.SPACE_API==='string'&&/^https?:\/\//.test(window.SPACE_API))?window.SPACE_API.replace(/\/+$/,''):'';
+var $=function(id){return document.getElementById(id)},mem=null,next=null,seq=0;
+function rd(){try{return localStorage.getItem(CODE)||mem}catch(e){return mem}}
+function wr(v){mem=v;try{v?localStorage.setItem(CODE,v):localStorage.removeItem(CODE)}catch(e){}}
+/* 点菜单里写的字一律当普通文字放进去，不当网页代码 */
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=String(x);return e}
+function two(n){return('0'+n).slice(-2)}
+function nice(k){var p=String(k).split('-'),d=new Date(+p[0],p[1]-1,+p[2]),n=new Date(),a=Math.round((new Date(n.getFullYear(),n.getMonth(),n.getDate())-d)/864e5);
+ return(+p[0]!==n.getFullYear()?p[0]+'年':'')+(+p[1])+'月'+(+p[2])+'日 周'+'日一二三四五六'.charAt(d.getDay())+(a===0?'，今天':a===1?'，昨天':a===-1?'，明天':'')}
+function when(t){var d=new Date(+t);return(d.getMonth()+1)+'月'+d.getDate()+'日 '+two(d.getHours())+':'+two(d.getMinutes())}
+function say(t,bad){$('state').textContent=t;$('state').className=bad?'bad':''}
+function gate(t){$('gate').hidden=false;$('again').hidden=$('more').hidden=$('out').hidden=true;$('list').textContent='';say(t||'',!!t)}
+function card(o,dup){var a=el('article','day');a.appendChild(el('h2','',nice(o.day)+(o.meal?'，'+o.meal:'')));
+ a.appendChild(el('p','t',when(o.updated)+' 收到'+(o.updated-o.created>1000?'，改过':'')+(dup?'，另一个浏览器点的':'')));a.lastChild.style.color='#8a4a50';a.lastChild.style.marginTop='0';
+ var ol=el('ol');(o.items||[]).forEach(function(x,i){var li=el('li'),tx=el('div','tx');li.appendChild(el('span','no',i+1));tx.appendChild(el('b','',x.name));if(x.note)tx.appendChild(el('small','',x.note));li.appendChild(tx);
+  if(/^[a-z][a-z-]{2,38}$/.test(x.id||'')){var h=el('a','how','做法');h.href='../menu/#dish/'+x.id;h.setAttribute('aria-label',x.name+'的做法');li.appendChild(h)}ol.appendChild(li)});
+ if(ol.children.length)a.appendChild(ol);else if(!o.more&&!o.memo)a.appendChild(el('p','','改成不点了'));
+ [['还想吃',o.more],['备注',o.memo]].forEach(function(f){if(f[1]){var p=el('p');p.appendChild(el('i','',f[0]));p.appendChild(document.createTextNode(f[1]));a.appendChild(p)}});return a}
+function load(older){var code=rd(),me=++seq;if(!API)return gate('还没有接上服务器。');if(!code)return gate();
+ $('gate').hidden=true;$('again').hidden=$('out').hidden=false;if(!older)say('正在看…');
+ var c=window.AbortController?new AbortController():null,t=setTimeout(function(){c&&c.abort()},12000);
+ fetch(API+'/v1/orders'+(older&&next?'?before='+next:''),{headers:{Authorization:'Bearer '+code},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:c?c.signal:undefined}).then(function(r){
+  if(r.status===401){if(me===seq){wr(null);gate('这个查看口令不对，或者已经换掉了。')}return null}
+  if(r.status===403){if(me===seq){wr(null);gate('这是点菜用的链接，看菜单要用另一条查看链接。')}return null}
+  if(r.status===429)throw new Error('刷得太勤了，等一分钟再刷新。');if(!r.ok)throw new Error('服务器出了点问题，过会儿再刷新。');return r.json()}).then(function(j){
+  clearTimeout(t);if(!j||me!==seq)return;var box=$('list'),seen={};if(!older)box.textContent='';
+  j.orders.forEach(function(o){box.appendChild(card(o,seen[o.day]));seen[o.day]=1});
+  next=j.next;$('more').hidden=!next;var m=j.mail&&j.mail.stuck;say((!box.children.length?'还没有收到点菜单。':two(new Date().getHours())+':'+two(new Date().getMinutes())+' 看的')+(m?'\n有邮件没发出去，'+({key:'发信密钥失效了，要在服务器上重新填一次。',domain:'发信的域名还没验证好。',quota:'今天的额度用完了，会自动补发。',refused:'收信邮箱可能填错了，要在服务器上重新填一次。'}[m]||'会自动再试。'):''),!!m)
+ }).catch(function(e){clearTimeout(t);if(me!==seq)return;say(/[\u4e00-\u9fa5]/.test(e.message)?e.message:'连不上服务器，检查一下网络再刷新。',true)})}
+function take(s){var m=/(?:#k=|^)([A-Za-z0-9_-]{20,100})$/.exec(String(s).trim());if(m)wr(m[1]);return!!m}
+function hash(){if(/^#k=/.test(location.hash)){take(location.hash);history.replaceState(null,'',location.pathname+location.search)}}
+$('gate').addEventListener('submit',function(e){e.preventDefault();if(take($('code').value)){$('code').value='';load()}else say('这不像查看链接，整条复制过来再试。',true)});
+$('again').addEventListener('click',function(){load()});$('more').addEventListener('click',function(){load(true)});
+$('out').addEventListener('click',function(){wr(null);gate()});
+addEventListener('hashchange',function(){hash();load()});
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&rd()&&scrollY<200)load()});
+hash();load();
+})();
+</script>
+</body>
+</html>
