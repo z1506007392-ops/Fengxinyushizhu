@@ -610,20 +610,40 @@ function save(){if(G)S.cur=G.over?{n:G.n,gen:GEN}:{n:G.n,gen:GEN,gone:G.l.strand
 const SONG={"bpm":132,"unit":8,"vol":0.8,"form":"AABAO","lead":"pizz","lead2":"marimba","twin":"soft","mid":"pluck","at":57,"bass":"0.2.0.2.","comp":[".1.1.1.1","...2...2"],"drum":{"kick":"x...x...","hat":"..x...x.","shake":"o.o.o.oo"},"outro":"Am F C G","A":{"ch":"Am F C G Am F G C","mel":"a5 . e5 a5 . c6 b5 a5|a5 . f5 . c5 . f5 .|g5 . e5 g5 . c6 . g5|d6 . b5 . g5 . . .|c6 . a5 c6 . e6 d6 c6|a5 . c6 . f5 . a5 .|b5 . g5 b5 . d6 . b5|c6 . g5 . c6 . . ."},"B":{"ch":"F G Em Am F G C G","mel":"f5 a5 c6 a5 f5 a5 c6 a5|g5 b5 d6 b5 g5 b5 d6 b5|e5 g5 b5 g5 e6 . b5 .|c6 . a5 . e5 . . .|f5 a5 c6 a5 f6 . c6 .|d6 . b5 d6 g5 . b5 .|c6 . e6 . g5 . c6 .|d6 . b5 . g5 . b5 ."}};
 // ---- 背景音乐：现场合成的小乐队，不用下载声音文件。五个游戏共用，曲子在 songs.js；build.mjs 会把这份也填进 yarn/index.html ----
 // 用法：Band.load(曲子)；声音能响了、开关动了、切后台回来都叫一次 Band.sync(声音环境,要不要放)，它自己决定放还是停
+// ---- 喇叭：管浏览器的声音环境。锁屏、来电话、切后台之后，苹果的声音环境可能再也叫不醒，也可能嘴上说在放、其实没声，所以光催它不够，还得会换新的 ----
+// on(f)：声音环境换了、状态变了都会叫 f(声音环境)；wake(抬手)：叫醒，只有手指刚抬起来时才能换新的（苹果的规矩）；sleep()：切后台
+const Horn=(()=>{
+  let a=null,back=false,sick=false,asked=0,seenC=-1,seenT=0,tell=()=>{};
+  const apple='ongesturestart'in window,run=()=>!!a&&a.state==='running',hushed=p=>{if(p&&p.catch)p.catch(()=>{})};
+  function stuck(){if(!run()){seenC=-1;return false}const t=performance.now(),c=a.currentTime;if(c!==seenC){seenC=c;seenT=t;sick=false;return false}return t-seenT>300} // 说在放，钟却不走
+  function make(){const A=window.AudioContext||window.webkitAudioContext,old=a;if(!A)return;if(old){old.onstatechange=null;setTimeout(()=>{try{hushed(old.close())}catch(e){}},200)}a=new A();back=sick=false;asked=0;seenC=-1;a.onstatechange=moved}
+  function ask(){const t=performance.now();if(!asked)asked=t;const p=a.resume();if(p&&p.then)p.then(()=>tell(a),()=>{})}
+  function moved(){if(run()){asked=0;stuck()}else{if(a.state==='interrupted')back=true;if(!document.hidden&&!asked)try{ask()}catch(e){}}tell(a)} // 锁屏时那句「暂停」有时回来以后才生效，再叫一次
+  return{
+    on(f){tell=f},get stale(){return back&&apple},
+    wake(lift){
+      if(document.hidden)return a;
+      try{const bad=stuck();if(!a||lift&&(back&&apple||bad||sick||!run()&&asked&&performance.now()-asked>1000))make();
+        else if(bad&&!sick){sick=true;hushed(a.suspend())}                          // 先停再开，有时就好了；不好就等下次抬手换新的
+        if(a&&!run())ask()}catch(e){a=null}
+      tell(a);return a},
+    sleep(){if(!a)return;back=true;asked=0;try{if(run())hushed(a.suspend())}catch(e){}}
+  };
+})();
 const Band=(()=>{
-  let a=null,song=null,mus=null,duck=null,echo=null,timer=0,ev=[],loop=1,at=0,base=0,rate=1,low=false,dipTo=0,nz=null,waves={},strs={};
+  let a=null,song=null,mus=null,duck=null,echo=null,timer=0,ev=[],loop=1,at=0,base=0,rate=1,low=false,dipTo=0,nz=null,waves={},waveOf=null,strs={},chs=[];
   const PC={c:0,d:2,e:4,f:5,g:7,a:9,b:11},pc=s=>(PC[s[0].toLowerCase()]+(s[1]==='#'?1:s[1]==='b'?-1:0)+12)%12;
   const hz=m=>440*Math.pow(2,(m-69)/12),wrapTo=(p,lo)=>lo+((p-lo)%12+12)%12;
   const CH={'':[0,4,7,12],m:[0,3,7,12],7:[0,4,7,10],M7:[0,4,7,11],m7:[0,3,7,10],5:[0,7,12,19]};
   function chord(s){const m=/^([A-G][#b]?)(.*)$/.exec(s);return{r:pc(m[1]),iv:CH[m[2]]}}
   // 曲子写成字：旋律一格半拍，「.」是接着响；和弦一小节一个，「F+G」是前后各半小节；伴奏里的数字是和弦的第几个音
   function compile(s){
-    const out=[],u=30/s.bpm,n=s.unit;let bar=0;
+    const out=[],ch=[],u=30/s.bpm,n=s.unit;let bar=0;
     const when=(b,q)=>(b*n+q+(q%2?s.swing||0:0))*u,add=(t,i,m,d,v,o)=>out.push({t,i,m,d,v,o});
     [...s.form].forEach((name,part)=>{
       const p=s[name]||{ch:s.outro},solo=!p.mel,again=s.form.slice(0,part).includes(name),mel=(p.mel||'').split('|');
       p.ch.trim().split(/\s+/).forEach((c,k)=>{
-        const cs=c.split('+').map(chord),of=q=>cs[Math.floor(q*cs.length/n)],b=bar+k;
+        const cs=c.split('+').map(chord),of=q=>cs[Math.floor(q*cs.length/n)],b=bar+k;cs.forEach((h,i)=>ch.push({t:when(b,i*n/cs.length),r:h.r,iv:h.iv}));
         for(let q=0;q<n;q++){const h=of(q),hit=(x,y)=>x[y%x.length];
           const bs=hit(s.bass,q);if(bs!=='.')add(when(b,q),s.low||'bass',wrapTo((h.r+h.iv[0])%12,43)+h.iv[+bs]%12,u*2,.95);
           for(const row of s.comp){const x=hit(row,q);if(x!=='.')add(when(b,q),s.mid,wrapTo((h.r+h.iv[+x])%12,s.at||57),u*2,q?.62:.8)}
@@ -633,9 +653,11 @@ const Band=(()=>{
           const m=(name==='O'?0:-(s.down||0))+12*(+x.replace('^','').slice(-1)+1)+pc(x),v=q===0?1:q%2?.72:.86;add(when(b,q),name==='B'&&s.lead2||s.lead,m,len*u,v,slide);
           if(again&&s.twin)add(when(b,q)+.012,s.twin,m-(s.down?0:12),len*u,.42)})}
       });bar+=p.ch.trim().split(/\s+/).length});
-    out.sort((x,y)=>x.t-y.t);return{ev:out,loop:bar*n*u};
+    out.sort((x,y)=>x.t-y.t);return{ev:out,ch,loop:bar*n*u};
   }
-  function wave(k,h){if(!waves[k]){const im=new Float32Array(h.length+1);h.forEach((v,i)=>im[i+1]=v);waves[k]=a.createPeriodicWave(new Float32Array(h.length+1),im)}return waves[k]}
+  // 音乐这会儿走到哪了（秒）；音乐关着就按钟点往前走，和弦照样换
+  const spot=late=>{const p=mus?(a.currentTime+late-base)*rate:performance.now()/1000+late;return(p%loop+loop)%loop};
+  function wave(k,h){if(waveOf!==a){waveOf=a;waves={}}if(!waves[k]){const im=new Float32Array(h.length+1);h.forEach((v,i)=>im[i+1]=v);waves[k]=a.createPeriodicWave(new Float32Array(h.length+1),im)}return waves[k]}
   function osc(out,w,f,t,d,vol,o={}){
     const s=a.createOscillator(),v=a.createGain();if(typeof w==='string')s.type=w;else s.setPeriodicWave(w);
     s.frequency.setValueAtTime(o.from||f,t);if(o.from)s.frequency.exponentialRampToValueAtTime(f,t+(o.in||d));if(o.cents)s.detune.value=o.cents;
@@ -676,7 +698,7 @@ const Band=(()=>{
   function level(to,t,k){duck.gain.setTargetAtTime(to,t,k||.12)}
   function settle(){if(!mus)return;const t=a.currentTime;duck.gain.cancelScheduledValues(t);if(t<dipTo)level(low?.4:1,dipTo,.35);else level(low?.4:1,t,.2)}
   function start(c){
-    a=c;waves={};nz=nz&&nz.sampleRate===a.sampleRate?nz:null;const c1=compile(song);ev=c1.ev;loop=c1.loop;if(at>=ev.length)at=0;
+    a=c;nz=nz&&nz.sampleRate===a.sampleRate?nz:null;const c1=compile(song);ev=c1.ev;loop=c1.loop;if(at>=ev.length)at=0;
     mus=a.createGain();duck=a.createGain();mus.connect(a.destination);duck.connect(mus);dipTo=0;
     const d=a.createDelay(1),fb=a.createGain(),wet=a.createGain();d.delayTime.value=Math.min(.9,90/song.bpm);fb.gain.value=.26;wet.gain.value=.2;d.connect(fb);fb.connect(d);d.connect(wet);wet.connect(duck);echo=d;
     const t=a.currentTime;mus.gain.setValueAtTime(.0001,t);mus.gain.exponentialRampToValueAtTime(.6*(song.vol||1),t+.7);duck.gain.setValueAtTime(low?.4:1,t);
@@ -690,11 +712,15 @@ const Band=(()=>{
     try{while(when<to){const e=ev[at];if(INST[e.i])INST[e.i](duck,Math.max(when,t),hz(e.m),e.d/rate,e.v*(.94+Math.random()*.1),e.o);if(++at>=ev.length){at=0;base+=loop/rate}when=base+ev[at].t/rate}}catch(e){stop()}
   }
   return{
-    load(s){stop();song=s;at=0},
+    load(s){stop();song=s;at=0;const c=compile(s);chs=c.ch;loop=c.loop},
     sync(c,want){const go=!!(want&&c&&c.state==='running'&&song&&!document.hidden);try{if(go&&(!mus||a!==c)){stop();start(c)}else if(!go)stop()}catch(e){mus=null}},
     low(v){low=!!v;settle()},                                                     // 弹窗开着，音乐放轻
     dip(sec,to){if(!mus)return;const t=a.currentTime;dipTo=Math.max(dipTo,t+sec);duck.gain.cancelScheduledValues(t);level(to==null?.15:to,t,.04);level(low?.4:1,dipTo,.35)}, // 过关、输了、猪哼的时候让一让
     pace(k){if(k===rate)return;if(mus){const w=base+ev[at].t/rate;base=w-ev[at].t/k}rate=k},                                                                              // 着急的时候放快
+    // 音效也跟着乐队走：tune(k,lo,晚多久) 是这一刻的和弦里、从 lo 往上数第 k 个音，怎么点都在调上；beat() 是离下一个半拍还有几秒；voice 借乐队的乐器弹一下，从音效自己的口子出去
+    hz,tune(k,lo,late){const t=spot(late||.02);let h=chs[0];for(const c of chs)if(c.t<=t)h=c;else break;const n=[...new Set(h.iv.map(x=>wrapTo((h.r+x)%12,lo)))].sort((x,y)=>x-y),o=Math.floor(k/n.length);return hz(n[k-o*n.length]+12*o)},
+    beat(){const u=30/song.bpm,g=(u-spot(0)%u)/rate;return g<.09?g+u/rate:g},
+    voice(c,out,i,t,f,d,v,slide){const A=a,E=echo;a=c;echo=null;try{INST[i](out,t,f,d,v,slide)}finally{a=A;echo=E}},
     pump,compile,get on(){return!!mus}
   };
 })();
@@ -705,23 +731,32 @@ function music(){Band.sync(ac,musicOn())}
 let bus=null,busOf=null; // 音效都从 bus 出去，关音效、切后台时一刀切断
 function fxOut(a){if(!bus||busOf!==a){busOf=a;bus=a.createGain();bus.connect(a.destination)}return bus}
 function fxCut(){if(!bus)return;const b=bus,t=busOf.currentTime;bus=null;try{b.gain.setValueAtTime(1,t);b.gain.linearRampToValueAtTime(0,t+.03)}catch(e){}setTimeout(()=>{try{b.disconnect()}catch(e){}},120)}
-function audio(){if((S.opt.sound||musicOn())&&!document.hidden){try{if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();ac.onstatechange=music}if(ac.state!=='running'){const p=ac.resume();if(p&&p.then)p.then(music,()=>{})}}catch(e){ac=null}music()}return S.opt.sound?ac:null}
+function audio(lift){if(document.hidden)return null;if(S.opt.sound||musicOn())Horn.wake(lift===true);return S.opt.sound?ac:null} // lift：手指刚抬起来，声音坏了可以换新的
+Horn.on(c=>{if(ac!==c){ac=c;bus=null}music()});
+function comeBack(){if(!ac)return;for(const d of[0,500,1500])setTimeout(()=>{if(ac)audio()},d)} // 锁屏、切后台回来：接着放，没醒就多叫两次
+addEventListener('touchend',()=>audio(true));addEventListener('pageshow',comeBack);
 function tone(f,t,d,g=.12,type='triangle',to){const a=audio();if(!a)return;const o=a.createOscillator(),v=a.createGain(),s=a.currentTime+t;o.type=type;o.frequency.setValueAtTime(f,s);if(to)o.frequency.exponentialRampToValueAtTime(to,s+d);v.gain.setValueAtTime(0.0001,s);v.gain.exponentialRampToValueAtTime(g,s+.012);v.gain.exponentialRampToValueAtTime(.0001,s+d);o.connect(v).connect(fxOut(a));o.start(s);o.stop(s+d+.03)}
 let nz=null;
 function hiss(t,d,f0,f1,g){const a=audio();if(!a)return;if(!nz){nz=a.createBuffer(1,a.sampleRate/2,a.sampleRate);const b=nz.getChannelData(0);for(let i=0;i<b.length;i++)b[i]=Math.random()*2-1}
   const s=a.createBufferSource(),q=a.createBiquadFilter(),v=a.createGain(),n=a.currentTime+t;s.buffer=nz;s.loop=true;q.type='bandpass';q.Q.value=1.4;q.frequency.setValueAtTime(f0,n);q.frequency.exponentialRampToValueAtTime(f1,n+d);v.gain.setValueAtTime(g,n);v.gain.exponentialRampToValueAtTime(.0001,n+d);s.connect(q).connect(v).connect(fxOut(a));s.start(n);s.stop(n+d)}
+// 借乐队的乐器弹一下；每根线是一根弦，越长越低，音落在这会儿的和弦上
+function play(i,f,t=0,g=1,d=.3,slide){const a=audio();if(a)try{Band.voice(a,fxOut(a),i,a.currentTime+t,f,d,g,slide)}catch(e){}}
+const pitch=(n,up=0)=>{const i=clamp(6-Math.round(n/3),0,6)+up;return Band.tune(i>8?16-i:i,52)}; // 爬到第 8 个音就往回走，再高就刺耳了
+let tapN=0;
 const SC=[392,440,523,587,659,784,880,1047,1175,1319];
-const snd={pull(k,far){hiss(0,calm?.07:(Math.sqrt(196+184*far)-14)/92,700,3400,.16);tone(SC[Math.min(k,9)],.03,.22,.13)},bump(){tone(150,0,.18,.3,'sine',62);hiss(0,.09,500,200,.25)},heart(){tone(330,.12,.18,.1);tone(247,.26,.3,.1)},hint(){tone(784,0,.14,.09);tone(1175,.09,.22,.09)},tick(){tone(1000,0,.05,.05,'square')},
- win(){Band.dip(1.3);[523,659,784,1047,1319].forEach((f,i)=>tone(f,i*.1,.4,.13))},lose(){Band.dip(1.2);[392,330,262].forEach((f,i)=>tone(f,i*.17,.4,.12))},tap(){tone(620,0,.05,.05)},
+const snd={pull(k,far,n){hiss(0,calm?.07:(Math.sqrt(196+184*far)-14)/92,600,2300,.13);play('zheng',pitch(n,Math.min(k,5)),0,.72,.6,true);if(k)play('thumb',pitch(n,Math.min(k,5)),Band.beat(),.6)},strum(n){play('zheng',pitch(n),0,.75,.5);play('zheng',pitch(n,2),.06,.4,.5)}, // 抽：拨弦往上一滑，连着抽越来越高，下个半拍应一声；strum：点线身，轻轻拨一下
+ bump(){play('bass',Band.tune(0,40)*.97,0,2.4);play('bass',Band.tune(0,40)*1.03,.05,1.6);tone(150,0,.18,.3,'sine',62);hiss(0,.09,500,200,.25)},heart(){tone(330,.12,.18,.1);tone(247,.26,.3,.1)},hint(){tone(784,0,.14,.09);tone(1175,.09,.22,.09)},tick(){tone(1000,0,.05,.05,'square')},
+ win(){Band.dip(1.3);[523,659,784,1047,1319].forEach((f,i)=>tone(f,i*.1,.4,.13))},lose(){Band.dip(1.2);[392,330,262].forEach((f,i)=>tone(f,i*.17,.4,.12))},tap(){play('marimba',Band.tune([0,2,1,3][tapN++%4],72),0,.7)},blank(k){play('pizz',Band.tune(k%9,67),0,.8)},
  meow(){tone(620,.12,.11,.07,'triangle',1050);tone(1050,.23,.2,.07,'triangle',700)},slide(){hiss(0,.2,1300,500,.15)},draw(){SC.forEach((f,i)=>tone(f*2,.05+i*.085,.12,.03,'sine'))}, // 猫高兴、弹窗上来、图案一格格画出来
+ hum(){const b=Band.beat();Band.dip(b+.8,.5);[[0,.2,1,1.18],[.3,.3,1,.8]].forEach(([q,d,k,z])=>{const f=Band.tune(k,45,b+q);snort(b+q,d,f,f*z)})},
  oink(t=0){Band.dip(t+.7);snort(t,.17,125,210);snort(t+.24,.3,190,105)},gift(){Band.dip(.8);[784,988,1175,1568].forEach((f,i)=>tone(f,i*.07,.2,.13));snort(.36,.15,150,250)},
  jeer(){Band.dip(1.6);[392,330,440,392,330].forEach((f,i)=>tone(f,[0,.22,.44,.8,1.02][i],i===2?.3:.2,.09,'square'))}};
-function snort(t,d,f,to){const a=audio();if(!a)return; // 猪叫：锯齿波一抖一抖，再过一道鼻音
-  const o=a.createOscillator(),m=a.createOscillator(),md=a.createGain(),am=a.createGain(),q=a.createBiquadFilter(),v=a.createGain(),n=a.currentTime+t;
-  o.type='sawtooth';o.frequency.setValueAtTime(f,n);o.frequency.exponentialRampToValueAtTime(to,n+d);m.type='triangle';m.frequency.value=36;md.gain.value=.5;am.gain.value=.5;
-  q.type='bandpass';q.Q.value=1.6;q.frequency.setValueAtTime(620,n);q.frequency.exponentialRampToValueAtTime(to>f?1300:480,n+d);
-  v.gain.setValueAtTime(.0001,n);v.gain.exponentialRampToValueAtTime(.42,n+.03);v.gain.exponentialRampToValueAtTime(.0001,n+d);
-  m.connect(md).connect(am.gain);o.connect(am).connect(q).connect(v).connect(fxOut(a));o.start(n);m.start(n);o.stop(n+d+.03);m.stop(n+d+.03)}
+function snort(at,d,f,to){const a=audio();if(!a)return; // 猪叫：闷在鼻子里的「哼」，两道圆圆的鼻音，抖得轻
+  const o=a.createOscillator(),m=a.createOscillator(),md=a.createGain(),am=a.createGain(),v=a.createGain(),t=a.currentTime+at;
+  o.type='sawtooth';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+d);m.type='sine';m.frequency.value=23;md.gain.value=.2;am.gain.value=.8;m.connect(md);md.connect(am.gain);o.connect(am);
+  [[330,2,1],[to>f?1050:820,4,.55]].forEach(([h,k,l])=>{const q=a.createBiquadFilter(),e=a.createGain();q.type='bandpass';q.frequency.setValueAtTime(h,t);q.Q.value=k;e.gain.value=l;am.connect(q);q.connect(e);e.connect(v)});
+  v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(.46,t+.035);v.gain.setValueAtTime(.46,t+Math.max(.036,d*.4));v.gain.exponentialRampToValueAtTime(.0001,t+d);
+  v.connect(fxOut(a));o.start(t);m.start(t);o.stop(t+d+.03);m.stop(t+d+.03)}
 
 /* ---------- 震动 ----------
    安卓：navigator.vibrate，长短随便编。
@@ -781,7 +816,7 @@ function tapStrand(i){
   if(!G.started){G.started=true;if(G.n===1)say('前面有线挡着就抽不动，还会扣一颗心',4200)}
   const s=G.l.strands[i],v=C.look(G.l,G.g,i),now=performance.now();
   if(v.by<0){
-    drop(i);if(G.hot===i)G.hot=-1;G.combo=now-G.last<2600?G.combo+1:0;G.last=now;snd.pull(G.combo,s.p.length+edge(s)+1);buzz('pull');
+    drop(i);if(G.hot===i)G.hot=-1;G.combo=now-G.last<2600?G.combo+1:0;G.last=now;snd.pull(G.combo,s.p.length+edge(s)+1,s.p.length);buzz('pull');
     fx.push({k:'out',i,s,t0:now,far:s.p.length+edge(s)+1});fluff(s.p[s.p.length-1],s.c,5);
     $('ball').style.setProperty('--yarn',PAL[s.c]);if(G.combo&&G.combo%5===0){face('H',900);snd.meow();say('连抽 '+(G.combo+1)+' 根！',1200)}
     hud();if(!G.alive.size)finish()
@@ -835,10 +870,10 @@ function draw(now){
   if(tween){const k=clamp((now-tween.t0)/tween.d,0,1),e=1-(1-k)**3;for(const q of'xyz')cam[q]=tween.a[q]+(tween.b[q]-tween.a[q])*e;slide();if(k>=1)tween=null}
   const l=G.l;K=cs();O=org();const sh=now-shake;if(sh>=0&&sh<SHAKE&&!calm){const q=(1-sh/SHAKE)**2,a=Math.cos(sh/17)*13*q,b=Math.sin(sh/23)*5*q;O={x:O.x+DX[shakeDir]*a+DY[shakeDir]*b,y:O.y+DY[shakeDir]*a+DX[shakeDir]*b}}
   cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,VW,VH);cx.lineCap=cx.lineJoin='round';
-  const moving=new Set(fx.map(f=>f.i)),sx=x=>Math.round((O.x+x*K)*dpr)/dpr,sy=y=>Math.round((O.y+y*K)*dpr)/dpr;
+  if(twang&&(now-twang.t>380||!G.alive.has(twang.i)||fx.some(f=>f.i===twang.i)))twang=null;const moving=new Set(fx.map(f=>f.i)),sx=x=>Math.round((O.x+x*K)*dpr)/dpr,sy=y=>Math.round((O.y+y*K)*dpr)/dpr;
   // 毛毡底上的小圆点
   cx.fillStyle=ink.dot;const r=Math.max(1,K*.07);for(let y=-1;y<=l.H;y++)for(let x=-1;x<=l.W;x++)if(at(x,y)<0){cx.fillRect(O.x+(x+.5)*K-r,O.y+(y+.5)*K-r,r*2,r*2)}
-  const on=(x,y)=>{const i=at(x,y);return i>=0&&!moving.has(i)};
+  if(twang)moving.add(twang.i);const on=(x,y)=>{const i=at(x,y);return i>=0&&!moving.has(i)};
   // 织片的厚度和影子
   cx.fillStyle=ink.dark?'rgba(0,0,0,.34)':'rgba(32,74,70,.26)';for(let y=0;y<l.H;y++)for(let x=0;x<l.W;x++)if(on(x,y)&&!on(x,y+1))cx.fillRect(sx(x)+K*.1,sy(y+1),sx(x+1)-sx(x),K*.32);
   for(let y=0;y<l.H;y++)for(let x=0;x<l.W;x++)if(on(x,y)&&!on(x,y+1)){cx.fillStyle=mix(PAL[l.strands[at(x,y)].c],-.45);cx.fillRect(sx(x),sy(y+1)-.5,sx(x+1)-sx(x),K*.17)}
@@ -856,6 +891,9 @@ function draw(now){
   G.alive.forEach(i=>{if(moving.has(i))return;const s=l.strands[i],[x,y]=s.p[s.p.length-1];tile(s,x,y)});
   if(G.hot>=0&&G.alive.has(G.hot)){const[x,y]=l.strands[G.hot].p.at(-1),q=(now/900)%1;cx.globalAlpha=1-q;cx.strokeStyle='#ffb300';cx.lineWidth=3;cx.beginPath();cx.arc(O.x+(x+.5)*K,O.y+(y+.5)*K,K*.6+q*22,0,TAU);cx.stroke();cx.globalAlpha=1}
   if(peek){const s=l.strands[peek.i],[x,y]=s.p.at(-1),n=peek.by<0?edge(s):peek.gap;cx.strokeStyle=peek.by<0?'#1f9d57':'#ff2d1f';cx.lineWidth=Math.max(3,K*.2);cx.setLineDash([1,Math.max(8,K*.5)]);cx.beginPath();cx.moveTo(O.x+(x+.5+DX[s.d]*.9)*K,O.y+(y+.5+DY[s.d]*.9)*K);cx.lineTo(O.x+(x+.5+DX[s.d]*(n+.9))*K,O.y+(y+.5+DY[s.d]*(n+.9))*K);cx.stroke();cx.setLineDash([])}
+  // 被拨了一下的线：像琴弦一样左右抖，两头不动
+  if(twang){const s=l.strands[twang.i],n=s.p.length,t=Math.max(0,now-twang.t)/380,A=.2*(1-t)**2*Math.sin(t*34),w=j=>{const p=s.p[Math.max(0,j-1)],q=s.p[Math.min(n-1,j+1)],x=q[0]-p[0],y=q[1]-p[1],m=Math.hypot(x,y)||1,k=A*(n<3?1:Math.sin((j+.5)/n*Math.PI));return[s.p[j][0]-y/m*k,s.p[j][1]+(n<2?1:x/m)*k]};
+    for(let j=0;j<n;j++){const[x,y]=w(j);cx.drawImage(knitTile(s.c,size),O.x+x*K,O.y+y*K,K+.5,K+.5)}tile(s,...w(n-1));dirty=true}
   // 正在动的线
   for(const f of fx){const s=f.s,n=s.p.length,b=PAL[s.c],t=Math.max(0,now-f.t0)/1000; // 第一帧的时间可能比点击还早一点点
     
@@ -893,10 +931,20 @@ pad.addEventListener('pointerdown',e=>{audio();armed=false;if(!G||G.over)return;
 pad.addEventListener('pointermove',e=>{if(!P.has(e.pointerId)||!G)return;const[x,y]=xy(e);P.set(e.pointerId,{x,y});
   if(P.size>=2&&pinch){const[a,b]=[...P.values()],mx=(a.x+b.x)/2,my=(a.y+b.y)/2;cam.x+=mx-pinch.mx;cam.y+=my-pinch.my;pinch.mx=mx;pinch.my=my;zoomTo(pinch.z*Math.hypot(a.x-b.x,a.y-b.y)/pinch.d,mx,my)}
   else if(press){const dx=x-press.x,dy=y-press.y;if(!press.moved&&Math.hypot(dx,dy)>10&&!peek){press.moved=true;press.i=-1;clearTimeout(hold)}if(press.moved){cam.x=press.cx+dx;cam.y=press.cy+dy;fix();dirty=true}}});
-function up(e,ok){if(!P.delete(e.pointerId))return;audio();clearTimeout(hold);if(P.size<2)pinch=null;
+function up(e,ok){if(!P.delete(e.pointerId))return;audio(ok);clearTimeout(hold);if(P.size<2)pinch=null;
   if(P.size===1&&!press){const[q]=[...P.values()];press={i:-1,x:q.x,y:q.y,cx:cam.x,cy:cam.y,moved:true};return}
   const p=press;press=null;dirty=true;if(peek){peek=null;hush();return}
-  if(ok&&p&&!p.moved&&p.i>=0&&!G.over){if(p.arrow){armed=G.alive.has(p.i)&&!fx.some(f=>f.i===p.i);tapStrand(p.i)}else if(G.alive.has(p.i)){const s=G.l.strands[p.i];G.hot===p.i||(G.flash.delete(p.i),blinkOnce(p.i));say('要点箭头才会抽，这根的箭头在闪',1800);snd.tap()}}}
+  if(ok&&p&&!p.moved&&p.i>=0&&!G.over){if(p.arrow){armed=G.alive.has(p.i)&&!fx.some(f=>f.i===p.i);tapStrand(p.i)}else if(G.alive.has(p.i)){const s=G.l.strands[p.i];G.hot===p.i||(G.flash.delete(p.i),blinkOnce(p.i));say('要点箭头才会抽，这根的箭头在闪',1800);snd.strum(s.p.length);puff(p,s.c);if(!calm)twang={i:p.i,t:performance.now()}}}
+  else if(ok&&p&&!p.moved&&!G.over)blank(p)}
+// 手指还按着就锁屏：苹果不会再告诉我们它抬起来了，当场全放掉，不然回来以后点什么都没反应
+function letGo(){P.clear();clearTimeout(hold);if(peek)hush();pinch=press=peek=null;dirty=true}
+// 点在空地方：冒两撮毛，连着点一个音一个音往上爬；连点九下，小猪从边上探头哼两声（二十秒里只来一次）
+let idle=0,idleT=-1e9,pigT=-1e9,twang=null;
+const puff=(p,c)=>{fluff([(p.x-O.x)/K-.5,(p.y-O.y)/K-.5],c,4);dirty=true};
+function blank(p){const t=performance.now();idle=t-idleT<900?idle+1:0;idleT=t;snd.blank(idle);puff(p,G.l.strands[Math.floor(Math.random()*G.l.strands.length)].c);
+  if(idle<8||calm||t-pigT<20000)return;pigT=t;idle=0;snd.hum();const e=document.createElement('div'),s=p.x<VW/2?-1:1;e.setAttribute('aria-hidden','true');e.innerHTML=pig(0).replace('id="pig"','width="104" height="92"');
+  e.style.cssText=`position:fixed;${s<0?'left':'right'}:0;top:${clamp(p.y,150,VH-170)-50}px;width:104px;pointer-events:none;z-index:4`;document.body.append(e);const q=(x,r)=>({transform:`translateX(${s*x}%) rotate(${-s*r}deg)`});
+  e.animate([q(110,20),q(34,24),q(34,14),q(34,24),q(34,14),q(110,20)],{duration:1900,easing:'ease-in-out',fill:'both'}).onfinish=()=>e.remove()}
 let bo=0;function blinkOnce(i){if(G.hot>=0)return;clearTimeout(bo);G.hot=i;G.soft=true;bo=setTimeout(()=>{if(G&&G.soft&&G.hot===i){G.hot=-1;G.soft=false;dirty=true}},1300)}
 pad.addEventListener('pointerup',e=>up(e,true));pad.addEventListener('pointercancel',e=>up(e,false));
 pad.addEventListener('wheel',e=>{e.preventDefault();const[x,y]=xy(e);zoomTo(cam.z*Math.exp(-e.deltaY*.0022),x,y)},{passive:false});
@@ -906,7 +954,7 @@ for(const t of['gesturestart','gesturechange','dblclick','contextmenu'])document
 let sel=-1;const DIR={ArrowUp:0,w:0,ArrowRight:1,d:1,ArrowDown:2,s:2,ArrowLeft:3,a:3};
 const tip=i=>G.l.strands[i].p.at(-1);
 const nearest=(x,y)=>{let b=-1,bd=1e9;G.alive.forEach(i=>{const[u,v]=tip(i),d=Math.hypot(u-x,v-y);if(d<bd){bd=d;b=i}});return b};
-pad.addEventListener('keydown',e=>{if(!G||G.over)return;const k=e.key.length===1?e.key.toLowerCase():e.key,d=DIR[k],go=k==='Enter'||k===' ';if(d===undefined&&!go)return;e.preventDefault();audio();dirty=true;
+pad.addEventListener('keydown',e=>{if(!G||G.over)return;const k=e.key.length===1?e.key.toLowerCase():e.key,d=DIR[k],go=k==='Enter'||k===' ';if(d===undefined&&!go)return;e.preventDefault();audio(true);dirty=true;
   if(!G.alive.has(sel)){sel=nearest(G.l.W/2,G.l.H/2);if(!go)return}
   const[x,y]=tip(sel);
   if(go){tapStrand(sel);if(!G.alive.has(sel))sel=nearest(x,y);return}
@@ -915,7 +963,7 @@ pad.addEventListener('keydown',e=>{if(!G||G.over)return;const k=e.key.length===1
 /* ---------- 按钮 ---------- */
 $('zIn').addEventListener('input',e=>{tween=null;const z=Math.exp(e.target.value/100*Math.log(zmax()));const v=e.target.value;zoomTo(z,area.x+area.w/2,area.y+area.h/2);e.target.value=v});
 const step=k=>{const c={...cam},r=clamp(cam.z*k,1,zmax())/cam.z;fly({z:c.z*r,x:c.x*r,y:c.y*r})};
-const on=(id,f)=>{const b=$(id);tick(b);b.onclick=()=>{audio();buzz('tap');setTimeout(f,0)}};
+const on=(id,f)=>{const b=$(id);tick(b);b.onclick=()=>{audio(true);buzz('tap');setTimeout(f,0)}};
 on('zPlus',()=>{snd.tap();step(1.45)});on('zOut',()=>{snd.tap();step(1/1.45)});
 on('bHint',useHint);
 function useHint(){if(G.over)return;if(G.hot>=0&&!G.soft){show(G.hot);return say('就是闪黄光的这根',1800)}
@@ -929,7 +977,7 @@ on('bAgain',()=>{snd.tap();if(!G.started||G.over)return start(G.n);open(`<h2>重
 let canClose=true,back=null;
 function open(h,close=true){canClose=close;if($('veil').hidden){back=document.activeElement;snd.slide()}Band.low(true);$('sheet').innerHTML=h;$('sheet').querySelectorAll('button').forEach(tick);$('veil').hidden=false;$('app').inert=true;$('sheet').scrollTop=0;$('sheet').focus({preventScroll:true})}
 function shut(){Band.low(false);$('veil').hidden=true;$('app').inert=false;if(back&&back.focus)back.focus({preventScroll:true});dirty=true}
-$('veil').addEventListener('click',e=>{if(e.target===$('veil')&&canClose)return leave();const b=e.target.closest('[data-a]');if(!b||b.disabled)return;audio();buzz('tap');setTimeout(()=>{if(b.isConnected&&!$('veil').hidden)act(b)},0)});
+$('veil').addEventListener('click',e=>{if(e.target===$('veil')&&canClose)return leave();const b=e.target.closest('[data-a]');if(!b||b.disabled)return;audio(true);buzz('tap');setTimeout(()=>{if(b.isConnected&&!$('veil').hidden)act(b)},0)});
 function act(b){const a=b.dataset.a;if(!['yes','no','ask','sound','music'].includes(a))snd.tap(); // 这几个自己有声音
   if(a==='close')leave();else if(a==='again'){shut();start(G.n)}else if(a==='next'){shut();start(G.n+1)}
   else if(a==='ask')ask(b.dataset.w);else if(a==='no')jeer(b.dataset.w);
@@ -966,7 +1014,7 @@ function loseSheet(){const t=G.why==='time';open(`<h2>${t?'时间到了':'心用
 /* ---------- 开始 ---------- */
 function boot(d){adopt(read()||d);mode();const c=S.cur&&Number.isInteger(S.cur.n)&&S.cur.n>0&&S.cur.n<=S.max?S.cur:null;start(c?c.n:S.max,c);
   if(G.over===false&&c&&c.n===G.n&&!c.gone&&S.stars[G.n])start(Math.min(G.n+1,S.max));
-  new ResizeObserver(()=>{if(G){layout();fix()}}).observe($('app'));addEventListener('visibilitychange',()=>{if(document.hidden){save();fxCut();Band.sync(ac,false);try{if(ac&&ac.state==='running')ac.suspend().catch(()=>{})}catch(e){}}else if(ac)audio()});addEventListener('pagehide',save);
+  new ResizeObserver(()=>{if(G){layout();fix()}}).observe($('app'));addEventListener('visibilitychange',()=>{if(document.hidden){save();letGo();fxCut();Band.sync(ac,false);Horn.sleep()}else comeBack()});addEventListener('pagehide',save);
   new MutationObserver(m=>{if(m.some(q=>q.attributeName==='data-theme'))mode()}).observe(root,{attributes:true});matchMedia('(prefers-color-scheme:dark)').addEventListener?.('change',mode);
   if(document.fonts)document.fonts.ready.then(()=>G&&layout());requestAnimationFrame(loop)}
 boot(null);

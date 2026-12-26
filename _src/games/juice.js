@@ -50,14 +50,18 @@ function load(){
   return false;
 }
 const chink=(at,v,k)=>{tone(2093*(k||1),.16,{at,type:'sine',vol:.055*v});tone(3322*(k||1),.09,{at,type:'sine',vol:.03*v})}; // 玻璃「叮」
+// 每个瓶子都是一件玻璃乐器：果汁越多音越低；分好的那几瓶按颜色各占一个音，没事可以敲着玩；空瓶子是对着瓶口吹
+const note=i=>full(B[i])?Band.tune(topOf(B[i])%7,72):Band.tune(6-B[i].length,67);
+function ring(i,at,v){const f=note(i);play('glass',f,{at,d:.5,vol:(f>900?.95:1.15)*v});chink(at,.25*v)}
+function blow(){const f=Band.tune(0,60);hiss(.5,{f,q:12,vol:.8,up:.08,keep:.45});tone(f,.48,{type:'sine',vol:.26,up:.09});tone(f*2,.4,{type:'sine',vol:.05,up:.09})}
 function seeTop(i){const b=B[i];if(b.length){const c=topOf(b);known[i].length=b.length;known[i][b.length-1]=true}}
 function tap(i){
   if(done)return;if(anim){if(queue.length<2)queue.push(i);return}
   glow=null;
-  if(sel<0){if(B[i].length&&!full(B[i])){sel=i;tone(540,.07,{vol:.09});chink(0,.8);say('拿起第'+(i+1)+'瓶，最上面是'+COL[topOf(B[i])][1])}else if(B[i].length)sfx.no();return}
-  if(sel===i){sel=-1;tone(430,.07,{vol:.07});chink(.06,.7,.84);return}
+  if(sel<0){if(B[i].length&&!full(B[i])){sel=i;ring(i,0,1);reply('glass',note(i)*2);say('拿起第'+(i+1)+'瓶，最上面是'+COL[topOf(B[i])][1])}else if(B[i].length){ring(i,0,1);shakeB=i;shakeT=now}else blow();return}
+  if(sel===i){sel=-1;ring(i,0,.55);tone(150,.06,{at:.05,type:'sine',vol:.14});return}
   if(can(B[sel],B[i])){start(sel,i);return}
-  if(B[i].length&&!full(B[i])){sel=i;tone(540,.07,{vol:.09});chink(0,.8)}else{sfx.no();chink(.03,.8,.75);chink(.12,.6,.8);shakeB=i;shakeT=now}
+  if(B[i].length&&!full(B[i])){sel=i;ring(i,0,1);reply('glass',note(i)*2)}else{const f=note(i);play('glass',f,{vol:1});play('glass',f*1.06,{at:.03,vol:1});tone(130,.12,{type:'sine',vol:.2,to:90});chink(.1,.6,.8);shakeB=i;shakeT=now} // 倒不进：两个瓶子磕一下，磕出个别扭的音
 }
 let shakeB=-1,shakeT=0;
 function start(i,j){
@@ -71,13 +75,13 @@ function sing(a,go){
   if(!go){if(a.w){a.w.cut();a.w=null}return}
   const d=a.flow+.06,p=(a.t-.18)/d;
   if(p>=0&&(1-p)*d>.06&&(!a.w||a.w.bus!==bus)&&soundOn&&ac&&ac.state==='running')a.w=hiss(d*(1-p),{f:lerp(a.f0,a.f1,p),to:a.f1,q:1.4,vol:.15,up:.05,keep:.75});
-  for(;a.k<a.n+1&&a.t>=.2+a.k*.12;a.k++)tone(300+a.k*60+B[a.j].length*40,.12,{type:'sine',vol:.1,to:420+a.k*70});
+  for(;a.k<a.n+1&&a.t>=.2+a.k*.12;a.k++){const f=Band.tune(a.to.length+a.k,57);tone(f,.13,{type:'sine',vol:.13,to:f*1.3})} // 咕咚咕咚，一格一个音
   if(!a.rang&&a.t>=a.go+a.flow+a.back-.03){a.rang=true;chink(0,.7,.9)}
 }
 function after(){
   const j=anim.j,i=anim.i,hid=B[i].length&&!known[i][B[i].length-1];anim=null;seeTop(i);save();
   if(hid){hiss(.16,{f:900,to:3600,vol:.07,up:.04});tone(1319,.12,{at:.08,type:'sine',vol:.06})} // 下面那层露出来了
-  if(full(B[j])){buzz(25);const p=pos[j];tone(NOTE[4],.14);tone(NOTE[6],.2,{at:.08});tone(260,.08,{at:.24,type:'sine',to:560,vol:.2});hiss(.03,{at:.24,f:1100,vol:.16}); // 塞子「啵」
+  if(full(B[j])){buzz(25);const p=pos[j];[0,1,2,3].forEach(k=>play('glass',Band.tune(k,72),{at:k*.06,vol:1.1}));B.map((b,q)=>q).filter(q=>q!==j&&full(B[q])).slice(0,6).forEach((q,k)=>ring(q,.42+k*.1,.5));tone(260,.08,{at:.24,type:'sine',to:560,vol:.2});hiss(.03,{at:.24,f:1100,vol:.16}); // 塞子「啵」，前面分好的几瓶挨个应一声
     floater(COL[topOf(B[j])][1]+'装好了',p.x+BWD/2,p.y-16,15,INK);capT[j]=now}
   if(won(B)){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('juice.top',maxLv)}store.set('juice.now',null);confetti(70);sfx.win();setTimeout(winDlg,650);return}
   while(queue.length&&!anim&&!done)tap(queue.shift());if(anim)return;
@@ -108,6 +112,7 @@ function openMenu(){
     btns:[{t:'接着玩'},{t:'这关重来',alt:true,fn:again}].concat(maxLv>1&&lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:lv===1&&maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
+  touch:'drop',
   busy:()=>!dlg&&(!!anim||!!glow),save,back,
   step(dt){
     for(let i=0;i<lifts.length;i++){const t=sel===i?1:0;if(Math.abs(lifts[i]-t)>.01){lifts[i]=lerp(lifts[i],t,Math.min(1,dt*18));if(dt)poke(100)}else lifts[i]=t}

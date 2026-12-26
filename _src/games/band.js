@@ -1,19 +1,39 @@
 // ---- 背景音乐：现场合成的小乐队，不用下载声音文件。五个游戏共用，曲子在 songs.js；build.mjs 会把这份也填进 yarn/index.html ----
 // 用法：Band.load(曲子)；声音能响了、开关动了、切后台回来都叫一次 Band.sync(声音环境,要不要放)，它自己决定放还是停
+// ---- 喇叭：管浏览器的声音环境。锁屏、来电话、切后台之后，苹果的声音环境可能再也叫不醒，也可能嘴上说在放、其实没声，所以光催它不够，还得会换新的 ----
+// on(f)：声音环境换了、状态变了都会叫 f(声音环境)；wake(抬手)：叫醒，只有手指刚抬起来时才能换新的（苹果的规矩）；sleep()：切后台
+const Horn=(()=>{
+  let a=null,back=false,sick=false,asked=0,seenC=-1,seenT=0,tell=()=>{};
+  const apple='ongesturestart'in window,run=()=>!!a&&a.state==='running',hushed=p=>{if(p&&p.catch)p.catch(()=>{})};
+  function stuck(){if(!run()){seenC=-1;return false}const t=performance.now(),c=a.currentTime;if(c!==seenC){seenC=c;seenT=t;sick=false;return false}return t-seenT>300} // 说在放，钟却不走
+  function make(){const A=window.AudioContext||window.webkitAudioContext,old=a;if(!A)return;if(old){old.onstatechange=null;setTimeout(()=>{try{hushed(old.close())}catch(e){}},200)}a=new A();back=sick=false;asked=0;seenC=-1;a.onstatechange=moved}
+  function ask(){const t=performance.now();if(!asked)asked=t;const p=a.resume();if(p&&p.then)p.then(()=>tell(a),()=>{})}
+  function moved(){if(run()){asked=0;stuck()}else{if(a.state==='interrupted')back=true;if(!document.hidden&&!asked)try{ask()}catch(e){}}tell(a)} // 锁屏时那句「暂停」有时回来以后才生效，再叫一次
+  return{
+    on(f){tell=f},get stale(){return back&&apple},
+    wake(lift){
+      if(document.hidden)return a;
+      try{const bad=stuck();if(!a||lift&&(back&&apple||bad||sick||!run()&&asked&&performance.now()-asked>1000))make();
+        else if(bad&&!sick){sick=true;hushed(a.suspend())}                          // 先停再开，有时就好了；不好就等下次抬手换新的
+        if(a&&!run())ask()}catch(e){a=null}
+      tell(a);return a},
+    sleep(){if(!a)return;back=true;asked=0;try{if(run())hushed(a.suspend())}catch(e){}}
+  };
+})();
 const Band=(()=>{
-  let a=null,song=null,mus=null,duck=null,echo=null,timer=0,ev=[],loop=1,at=0,base=0,rate=1,low=false,dipTo=0,nz=null,waves={},strs={};
+  let a=null,song=null,mus=null,duck=null,echo=null,timer=0,ev=[],loop=1,at=0,base=0,rate=1,low=false,dipTo=0,nz=null,waves={},waveOf=null,strs={},chs=[];
   const PC={c:0,d:2,e:4,f:5,g:7,a:9,b:11},pc=s=>(PC[s[0].toLowerCase()]+(s[1]==='#'?1:s[1]==='b'?-1:0)+12)%12;
   const hz=m=>440*Math.pow(2,(m-69)/12),wrapTo=(p,lo)=>lo+((p-lo)%12+12)%12;
   const CH={'':[0,4,7,12],m:[0,3,7,12],7:[0,4,7,10],M7:[0,4,7,11],m7:[0,3,7,10],5:[0,7,12,19]};
   function chord(s){const m=/^([A-G][#b]?)(.*)$/.exec(s);return{r:pc(m[1]),iv:CH[m[2]]}}
   // 曲子写成字：旋律一格半拍，「.」是接着响；和弦一小节一个，「F+G」是前后各半小节；伴奏里的数字是和弦的第几个音
   function compile(s){
-    const out=[],u=30/s.bpm,n=s.unit;let bar=0;
+    const out=[],ch=[],u=30/s.bpm,n=s.unit;let bar=0;
     const when=(b,q)=>(b*n+q+(q%2?s.swing||0:0))*u,add=(t,i,m,d,v,o)=>out.push({t,i,m,d,v,o});
     [...s.form].forEach((name,part)=>{
       const p=s[name]||{ch:s.outro},solo=!p.mel,again=s.form.slice(0,part).includes(name),mel=(p.mel||'').split('|');
       p.ch.trim().split(/\s+/).forEach((c,k)=>{
-        const cs=c.split('+').map(chord),of=q=>cs[Math.floor(q*cs.length/n)],b=bar+k;
+        const cs=c.split('+').map(chord),of=q=>cs[Math.floor(q*cs.length/n)],b=bar+k;cs.forEach((h,i)=>ch.push({t:when(b,i*n/cs.length),r:h.r,iv:h.iv}));
         for(let q=0;q<n;q++){const h=of(q),hit=(x,y)=>x[y%x.length];
           const bs=hit(s.bass,q);if(bs!=='.')add(when(b,q),s.low||'bass',wrapTo((h.r+h.iv[0])%12,43)+h.iv[+bs]%12,u*2,.95);
           for(const row of s.comp){const x=hit(row,q);if(x!=='.')add(when(b,q),s.mid,wrapTo((h.r+h.iv[+x])%12,s.at||57),u*2,q?.62:.8)}
@@ -23,9 +43,11 @@ const Band=(()=>{
           const m=(name==='O'?0:-(s.down||0))+12*(+x.replace('^','').slice(-1)+1)+pc(x),v=q===0?1:q%2?.72:.86;add(when(b,q),name==='B'&&s.lead2||s.lead,m,len*u,v,slide);
           if(again&&s.twin)add(when(b,q)+.012,s.twin,m-(s.down?0:12),len*u,.42)})}
       });bar+=p.ch.trim().split(/\s+/).length});
-    out.sort((x,y)=>x.t-y.t);return{ev:out,loop:bar*n*u};
+    out.sort((x,y)=>x.t-y.t);return{ev:out,ch,loop:bar*n*u};
   }
-  function wave(k,h){if(!waves[k]){const im=new Float32Array(h.length+1);h.forEach((v,i)=>im[i+1]=v);waves[k]=a.createPeriodicWave(new Float32Array(h.length+1),im)}return waves[k]}
+  // 音乐这会儿走到哪了（秒）；音乐关着就按钟点往前走，和弦照样换
+  const spot=late=>{const p=mus?(a.currentTime+late-base)*rate:performance.now()/1000+late;return(p%loop+loop)%loop};
+  function wave(k,h){if(waveOf!==a){waveOf=a;waves={}}if(!waves[k]){const im=new Float32Array(h.length+1);h.forEach((v,i)=>im[i+1]=v);waves[k]=a.createPeriodicWave(new Float32Array(h.length+1),im)}return waves[k]}
   function osc(out,w,f,t,d,vol,o={}){
     const s=a.createOscillator(),v=a.createGain();if(typeof w==='string')s.type=w;else s.setPeriodicWave(w);
     s.frequency.setValueAtTime(o.from||f,t);if(o.from)s.frequency.exponentialRampToValueAtTime(f,t+(o.in||d));if(o.cents)s.detune.value=o.cents;
@@ -66,7 +88,7 @@ const Band=(()=>{
   function level(to,t,k){duck.gain.setTargetAtTime(to,t,k||.12)}
   function settle(){if(!mus)return;const t=a.currentTime;duck.gain.cancelScheduledValues(t);if(t<dipTo)level(low?.4:1,dipTo,.35);else level(low?.4:1,t,.2)}
   function start(c){
-    a=c;waves={};nz=nz&&nz.sampleRate===a.sampleRate?nz:null;const c1=compile(song);ev=c1.ev;loop=c1.loop;if(at>=ev.length)at=0;
+    a=c;nz=nz&&nz.sampleRate===a.sampleRate?nz:null;const c1=compile(song);ev=c1.ev;loop=c1.loop;if(at>=ev.length)at=0;
     mus=a.createGain();duck=a.createGain();mus.connect(a.destination);duck.connect(mus);dipTo=0;
     const d=a.createDelay(1),fb=a.createGain(),wet=a.createGain();d.delayTime.value=Math.min(.9,90/song.bpm);fb.gain.value=.26;wet.gain.value=.2;d.connect(fb);fb.connect(d);d.connect(wet);wet.connect(duck);echo=d;
     const t=a.currentTime;mus.gain.setValueAtTime(.0001,t);mus.gain.exponentialRampToValueAtTime(.6*(song.vol||1),t+.7);duck.gain.setValueAtTime(low?.4:1,t);
@@ -80,11 +102,15 @@ const Band=(()=>{
     try{while(when<to){const e=ev[at];if(INST[e.i])INST[e.i](duck,Math.max(when,t),hz(e.m),e.d/rate,e.v*(.94+Math.random()*.1),e.o);if(++at>=ev.length){at=0;base+=loop/rate}when=base+ev[at].t/rate}}catch(e){stop()}
   }
   return{
-    load(s){stop();song=s;at=0},
+    load(s){stop();song=s;at=0;const c=compile(s);chs=c.ch;loop=c.loop},
     sync(c,want){const go=!!(want&&c&&c.state==='running'&&song&&!document.hidden);try{if(go&&(!mus||a!==c)){stop();start(c)}else if(!go)stop()}catch(e){mus=null}},
     low(v){low=!!v;settle()},                                                     // 弹窗开着，音乐放轻
     dip(sec,to){if(!mus)return;const t=a.currentTime;dipTo=Math.max(dipTo,t+sec);duck.gain.cancelScheduledValues(t);level(to==null?.15:to,t,.04);level(low?.4:1,dipTo,.35)}, // 过关、输了、猪哼的时候让一让
     pace(k){if(k===rate)return;if(mus){const w=base+ev[at].t/rate;base=w-ev[at].t/k}rate=k},                                                                              // 着急的时候放快
+    // 音效也跟着乐队走：tune(k,lo,晚多久) 是这一刻的和弦里、从 lo 往上数第 k 个音，怎么点都在调上；beat() 是离下一个半拍还有几秒；voice 借乐队的乐器弹一下，从音效自己的口子出去
+    hz,tune(k,lo,late){const t=spot(late||.02);let h=chs[0];for(const c of chs)if(c.t<=t)h=c;else break;const n=[...new Set(h.iv.map(x=>wrapTo((h.r+x)%12,lo)))].sort((x,y)=>x-y),o=Math.floor(k/n.length);return hz(n[k-o*n.length]+12*o)},
+    beat(){const u=30/song.bpm,g=(u-spot(0)%u)/rate;return g<.09?g+u/rate:g},
+    voice(c,out,i,t,f,d,v,slide){const A=a,E=echo;a=c;echo=null;try{INST[i](out,t,f,d,v,slide)}finally{a=A;echo=E}},
     pump,compile,get on(){return!!mus}
   };
 })();

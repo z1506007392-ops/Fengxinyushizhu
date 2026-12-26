@@ -73,7 +73,8 @@ function merge(){
     else confetti(50);
     crack(x,y,k<=LAST?KIND[k].r:a.R);
     if(combo>1)floater('连'+combo,ox+x*sc,oy+(y-KIND[a.k].r)*sc,20,RED);
-    tone(NOTE[Math.min(k+combo-2,9)]||523,.16,{vol:.15});tone((NOTE[Math.min(k+combo-2,9)]||523)*1.5,.12,{at:.05,vol:.07});
+    const up=Math.min(k+combo-2,8);[0,1,2].forEach(i=>play('marimba',Band.tune(up+i,60),{at:i*.06,vol:1-i*.15}));squeak(Math.min(k,LAST),.05,1,true); // 木琴一串往上，新点心「哇」一声
+    if(combo===3)[...S.b].sort((p,q)=>q.k-p.k).slice(0,3).forEach((b,i)=>squeak(b.k,.24+i*.07,.7,true));                                     // 连三：大家一起起哄
     tone(260-k*14,.13,{type:'sine',to:620-k*40,vol:.13});if(k>5)tone(190,.3,{at:.03,type:'sine',to:85,vol:.2}); // 「啵」，大个的再沉一下
     buzz(combo>1?25:14);
     return merge();
@@ -86,9 +87,12 @@ function crack(x,y,r){ // 旁边有点心变大，焦饼就碎掉
 }
 // 落地「噗」一声：只看这一步前后的速度，不碰物理。越大的越低沉，摔得越快越响
 let beep=0,thudT=0;
+// 每个点心一副小嗓子：红豆尖，蛋糕粗，音都落在这会儿的和弦上。焦饼没嗓子，只会「叩」
+const SAY=['ia','ua','ea','oa','ua','oo','uo','ao','uo','oa'];
+function squeak(k,at,vol,happy){if(k===BURNT){play('wood',1,{at,vol:3});return}yell(Band.tune(8-k,50,at),.1+k*.016,{at,w:happy?'ua':SAY[k],vol:.4*vol,to:happy?1.12:.88})}
 function land(b){
-  const d=b.v0-b.vy;if(d<190||b.vy>b.v0*.55||now<thudT||now<(b.quiet||0))return;thudT=now+45;b.quiet=now+170;
-  const v=clamp(d/900,.2,1),f=400-2.7*b.R;tone(f,.1,{type:'sine',to:f*.55,vol:.24*v});hiss(.05,{f:b.k===BURNT?2400:700,vol:.12*v});
+  const d=b.v0-b.vy;if(d<190||b.vy>b.v0*.55)return;if(now>(b.sqT||0)+200){b.sqT=now;b.sq=clamp(d/900,.25,1);poke(400)}if(now<thudT||now<(b.quiet||0))return;thudT=now+45;b.quiet=now+170;
+  const v=clamp(d/900,.2,1),f=400-2.7*b.R;tone(f,.1,{type:'sine',to:f*.55,vol:.3*v});if(b.k===BURNT){hiss(.04,{f:2400,vol:.12*v});squeak(BURNT,0,1)}else hiss(.07,{f:1100,to:380,q:2.2,vol:.2*v}); // 软的「噗叽」，焦的「叩」
 }
 function made(k){
   if(k>topMade){topMade=k;store.set('snack.top',k)}
@@ -115,13 +119,16 @@ function showOver(){
   open({title:full?'蒸笼装满了':'点心放完了',body:['要做出'+KIND[P.goal].n+'，这次做到了'+KIND[top].n+'。'],picH:112,pic:()=>{g.save();g.translate(-52,0);art(top,38);g.restore();g.strokeStyle=SOFT;g.lineWidth=3;g.lineCap=g.lineJoin='round';g.beginPath();g.moveTo(-6,0);g.lineTo(8,0);g.moveTo(3,-5);g.lineTo(8,0);g.lineTo(3,5);g.stroke();g.save();g.translate(58,0);art(P.goal,42);g.restore()},btns});
 }
 
+let slat=-1;
 const game={
+  touch:'puff',
   back(){if(S.over===1||S.over===2)showOver()},
   busy:()=>!dlg&&!!S&&(cool>0||quake>0||P.limit&&leftN()<=0&&!S.over||combo&&comboT>0||danger||S.b.some(b=>b.r<b.R||b.age<1.2||Math.abs(b.vx)+Math.abs(b.vy)>4)),
   save(){if(S.over<3)save()},
   down(x,y){if(S.over)return;if(picking){const p=near(x,y);if(p){take(p)}else{picking=false;sfx.tap()}return}
-    if(y>oy-TOP*sc-20&&y<oy+BH*sc+20){aiming=true;setAim(x)}},
-  move(x){if(aiming)setAim(x)},
+    if(y>oy-TOP*sc-20&&y<oy+BH*sc+20){aiming=true;setAim(x);slat=Math.floor(aim/(BW/9))}else return false},
+  move(x){if(!aiming)return;setAim(x);const q=Math.floor(aim/(BW/9));if(q!==slat){slat=q;play('thumb',Band.tune(q,60),{vol:.45})}}, // 手指在笼屉上划，竹条一根一个音
+ 
   up(x,y,cancel){if(!aiming)return;aiming=false;if(cancel||cool>0||S.over||leftN()<=0)return;setAim(x);drop()},
   step(dt){
     if(!dt)return;cool=Math.max(0,cool-dt);comboT-=dt;if(comboT<=0)combo=0;quake=Math.max(0,quake-dt);
@@ -134,12 +141,12 @@ const game={
 function setAim(x){const r=KIND[curK()].r;aim=clamp((x-ox)/sc,r+1,BW-r-1)}
 function drop(){
   const k=curK(),r=KIND[k].r;aim=clamp(aim,r+1,BW-r-1);const b=ball(k,aim+(S.drops%2?.2:-.2),-r-6,0);b.r=b.R;b.vy=60;b.pop=1;S.b.push(b);
-  S.drops++;buzz(8);cool=.5;tone(330,.09,{to:240,vol:.08});save();
+  S.drops++;buzz(8);cool=.5;squeak(k,0,.8);save();
   setAim(ox+aim*sc);say(KIND[k].n+'放下，下一个'+KIND[curK()].n);
 }
 function near(x,y){x=(x-ox)/sc;y=(y-oy)/sc;let m=null,md=14;for(const b of S.b){const d=Math.hypot(b.x-x,b.y-y)-b.r;if(d<md){md=d;m=b}}return m}
-function take(p){buzz(12);S.b.splice(S.b.indexOf(p),1);S.pick--;picking=false;floater('夹走',ox+p.x*sc,oy+p.y*sc,18,INK);sfx.clack(0,.5,1.3);tone(880,.12,{at:.05,to:1300,vol:.12});S.b.forEach(b=>b.age=Math.min(b.age,.4));save();poke(900)}
-function doShake(){if(!S.b.length||S.over){sfx.no();return}if(!S.shake){ask('摇一摇用完了','再给 1 次',()=>{S.shake=1;doShake()});return}S.shake--;quake=.45;for(const b of S.b){b.vx+=(Math.random()-.5)*620;b.vy-=230+Math.random()*330;b.age=Math.min(b.age,.3);b.high=0}tone(120,.3,{type:'sawtooth',vol:.07,to:70});patter(9,.42,t=>sfx.clack(t,.42*(1-t),.55));save()}
+function take(p){buzz(12);S.b.splice(S.b.indexOf(p),1);S.pick--;picking=false;floater('夹走',ox+p.x*sc,oy+p.y*sc,18,INK);sfx.clack(0,.5,1.3);squeak(p.k,.05,1,true);S.b.forEach(b=>b.age=Math.min(b.age,.4));save();poke(900)}
+function doShake(){if(!S.b.length||S.over){sfx.no();return}if(!S.shake){ask('摇一摇用完了','再给 1 次',()=>{S.shake=1;doShake()});return}S.shake--;quake=.45;for(const b of S.b){b.vx+=(Math.random()-.5)*620;b.vy-=230+Math.random()*330;b.age=Math.min(b.age,.3);b.high=0}tone(120,.3,{type:'sawtooth',vol:.07,to:70});patter(9,.42,t=>sfx.clack(t,.42*(1-t),.55));S.b.slice(-3).forEach((b,i)=>squeak(b.k,.06+i*.1,.8,i%2===0));save()}
 function doPick(){if(picking){picking=false;sfx.tap();return}if(!S.b.length||S.over){sfx.no();return}if(!S.pick){ask('夹子用完了','再给夹 1 次',()=>{S.pick=1;doPick()});return}picking=true;sfx.clack(0,.5,1.2);sfx.clack(.11,.6,1.35)}
 function openMenu(){
   fxCut();sfx.tap();open({title:'点心滚滚',body:['左右滑动对准，松手放下。两个一样的碰到一起，就变成大一号的。做出这关要的点心就过关，堆过虚线太久，或者放完了，就停下来问你一句话。'],
@@ -174,7 +181,7 @@ function draw(){
       g.strokeStyle='rgba(140,86,40,.42)';g.lineWidth=2;g.setLineDash([3,7]);g.beginPath();g.moveTo(ox+a*sc,oy+2);g.lineTo(ox+a*sc,oy+Math.max(2,hit*sc));g.stroke();g.setLineDash([])}
     put(curK(),ox+a*sc,oy-(r+6)*sc,0,lerp(.3,1,ease(k)))}
   for(const b of S.b){b.pop=Math.min(1,b.pop+.06);const wob=b.pop<1&&!calm?1+Math.sin(b.pop*Math.PI)*.1:1;
-    const bl=b.high>.35&&Math.sin(now/90)>0;put(b.k,ox+b.x*sc,oy+b.y*sc,b.a,b.r/b.R*wob);if(bl||picking){g.strokeStyle=picking?RED:'#ff5a4a';g.lineWidth=2.5;g.beginPath();g.arc(ox+b.x*sc,oy+b.y*sc,b.r*sc,0,TAU);g.stroke()}}
+    const bl=b.high>.35&&Math.sin(now/90)>0;const sk=b.sq&&!calm?clamp((now-b.sqT)/300,0,1):1;put(b.k,ox+b.x*sc,oy+b.y*sc,b.a,b.r/b.R*wob,sk<1?b.sq*.17*(1-sk)*Math.cos(sk*8):0);if(bl||picking){g.strokeStyle=picking?RED:'#ff5a4a';g.lineWidth=2.5;g.beginPath();g.arc(ox+b.x*sc,oy+b.y*sc,b.r*sc,0,TAU);g.stroke()}}
   g.restore();
   // 谁变成谁
   const sy=oy+h+wl+24,gap=Math.min((CW-24)/10,40);for(let i=0;i<=LAST;i++){const xx=X0+CW/2+(i-4.5)*gap,rr2=8+i*.55;g.save();g.translate(xx,sy);if(i===P.goal){g.strokeStyle=RED;g.lineWidth=3;g.beginPath();g.arc(0,0,rr2+4,0,TAU);g.stroke()}art(i,rr2,true);g.restore()}
@@ -189,10 +196,10 @@ function draw(){
   tool('pick','pick',X0+24+tw,toolsY,tw,picking?'不夹了':'夹走一个',S.pick,doPick,picking);
 }
 // 点心先画好存起来，后面直接贴
-function put(k,x,y,a,s){
+function put(k,x,y,a,s,q){ // q：落地压扁一下，再弹回来
   const R=KIND[k].r*sc;let c=sprites[k];
   if(!c){c=document.createElement('canvas');const n=Math.ceil((R+3)*2*DPR);c.width=c.height=n;const o=c.getContext('2d');o.setTransform(DPR,0,0,DPR,n/2,n/2);art(k,R,false,o);sprites[k]=c;c.half=n/2/DPR}
-  g.save();g.translate(x,y);g.rotate(a);g.scale(s,s);g.drawImage(c,-c.half,-c.half,c.half*2,c.half*2);g.restore();
+  g.save();g.translate(x,y);if(q){g.translate(0,R*q);g.scale(1+q,1-q)}g.rotate(a);g.scale(s,s);g.drawImage(c,-c.half,-c.half,c.half*2,c.half*2);g.restore();
 }
 function art(k,R,plain,q){
   q=q||g;q.save();q.scale(R/50,R/50);q.lineCap=q.lineJoin='round';

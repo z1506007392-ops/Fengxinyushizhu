@@ -37,14 +37,34 @@ for(const n of names){
   if(n==='juice'){c.ev('begin1(2)');c.run(500);const[a,b]=JSON.parse(c.ev('JSON.stringify(solve(B,1e5)[0])'));c.btn('b'+a,300);let t=0,l=since(c,()=>{const b0=JSON.parse(c.ev(`JSON.stringify(hits.find(h=>h.id==='b${b}'))`));c.down(b0.x+b0.w/2,b0.y+b0.h/2);c.run(50);t=T();c.up(b0.x+b0.w/2,b0.y+b0.h/2);c.run(30)});const A=JSON.parse(c.ev('JSON.stringify(Object.assign({},anim,{w:null}))'));l=l.concat(since(c,()=>c.run(1500)));
     assert(l.some(x=>x.kind==='沙'&&Math.abs(x.at-t-A.go)<.05),'水声要和开始倒对上');assert(near(l,t+A.go+A.flow+A.back-.03),'放回去要叮一声');
     // 倒到一半开设置：画面停，水声也停；关掉接着倒，接着响
-    c.ev('begin1(2)');c.run(300);c.btn('b'+a,300);c.btn('b'+b,250);assert(c.ev('!!anim'));c.btn('menu',500);assert.equal(c.left(),0,'画面停了水还在响');assert.equal(since(c,()=>c.run(2000)).length,0,'画面停着又冒出声音');l=since(c,()=>c.btn('dlg0',1500));assert(l.some(x=>x.kind==='沙')&&!c.ev('!!anim'),'接着倒要有水声')}
+    c.ev('begin1(2)');c.run(300);c.btn('b'+a,300);c.btn('b'+b,250);assert(c.ev('!!anim'));c.btn('menu',500);assert.equal(c.left('沙'),0,'画面停了水还在响');assert.equal(since(c,()=>c.run(2000)).length,0,'画面停着又冒出声音');l=since(c,()=>c.btn('dlg0',1500));assert(l.some(x=>x.kind==='沙')&&!c.ev('!!anim'),'接着倒要有水声')}
   if(n==='sew'||n==='tiles'){assert(since(c,()=>c.ev('begin1(2)')).length>=14,n+' 发牌没声音');c.run(1500);const calm=go(n,{...m},{calm:true});poke(calm);assert.equal(since(calm,()=>calm.ev('begin1(2)')).length,0,n+' 减少动态效果时没有发牌动画，也不该有声音');
     let t=0,l=since(c,()=>{const p=mid(c.ev('T.findIndex((t,i)=>isFree(i))'));c.down(...p);c.run(50);t=T();c.up(...p);c.run(300)});assert(l.some(x=>x.at-t>.12&&x.at-t<.25),n+' 落进槽里要有声音');
     assert(since(c,()=>c.ev('spin=-9999;'+(n==='sew'?'reshuffle()':'reshuffle()'))).length>12,n+' 洗牌没声音');const w=since(calm,()=>{calm.ev('reshuffle()');calm.run(900)}).length;assert(w>0&&w<5,n+' 减少动态效果时洗牌只响一下 '+w);
     // 手机上第一下就点牌：抬手才能出声，按下时的那声也要补上
     const d=go(n,{'mini.music':'false'},{phone:true}),q=mid2(d,d.ev('T.findIndex((t,i)=>isFree(i))'));d.down(...q);d.run(80);assert.equal(d.heard.length,0);d.up(...q);d.run(500);assert(d.ev('tray.length')===1&&d.heard.length>=3,n+' 第一张牌没声音 '+d.heard.length)}
+  // 点击要有新意：每个地方点下去都有声、有样子，音都在这会儿的和弦上，不是千篇一律的「嘀」
+  {const q=go(n,m);poke(q);q.run(700);const pcs=JSON.parse(q.ev("JSON.stringify([0,1,2,3,4,5,6].map(k=>Band.tune(k,60)))"));assert(pcs.every((f,i)=>!i||f>pcs[i-1]),n+' 和弦音要一个比一个高');
+    const all=JSON.parse(q.ev("JSON.stringify([...new Set(Band.compile(SONG).ch.flatMap(c=>c.iv.map(x=>(c.r+x)%12)))])")),lead=l=>l.filter(x=>x.f>100&&x.kind==='音');
+    let l=since(q,()=>{q.tap(q.ev('W/2'),q.ev('ST')+3,20)});assert(l.length>=1&&q.ev('dabs.length')>0,n+' 点空地方没反应');assert(all.includes(Math.round(69+12*Math.log2(l[0].f/440))%12)||l[0].kind==='沙',n+' 点出来的音不在调上 '+l[0].f);
+    q.run(800);assert.equal(q.ev('dabs.length'),0,n+' 手指的花样没收掉');q.run(2000);l=since(q,()=>{for(let i=0;i<9;i++)q.tap(q.ev('W/2'),q.ev('ST')+3,150)});assert(q.ev('!!guest'),n+' 连点九下小猪要探头');q.run(2500);assert(!q.ev('!!guest'));
+    l=since(q,()=>{for(let i=0;i<12;i++)q.tap(q.ev('W/2'),q.ev('ST')+3,150)});assert(!q.ev('!!guest'),n+' 小猪不能老来');
+    const z=go(n,m,{calm:true});poke(z);for(let i=0;i<12;i++)z.tap(z.ev('W/2'),z.ev('ST')+3,150);assert(!z.ev('!!guest'),n+' 减少动态效果时小猪不来');
+    if(n==='sew'||n==='tiles'){const kinds=n==='sew'?14:39,sig=new Set();for(let k=0;k<kinds;k++){const l=since(q,()=>q.ev(n==='sew'?`FEEL[${k}]()`:`call(${k},0,1)`));assert(l.length,n+' 第'+k+'种没声音');sig.add(l.map(x=>[x.kind,x.f?Math.round(x.f):0,(x.at-l[0].at).toFixed(2),(x.end-x.at).toFixed(2),x.node.playbackRate?+x.node.playbackRate.value||x.node.playbackRate.v0:0].join()).join('|'));q.run(1200)}assert.equal(sig.size,kinds,n+' 有两种东西声音一样 '+sig.size)}
+    if(n==='snack'){q.ev('start(1)');q.run(700);const y=q.ev('oy+60'),x0=q.ev('ox+20'),x1=q.ev('ox+BW*sc-20');l=since(q,()=>{q.down(x0,y);for(let i=1;i<=30;i++){q.move(x0+(x1-x0)*i/30,y);q.run(17)}});assert(l.length>=7&&l.length<=9,'划过竹条要一根一个音 '+l.length);q.up(x1,y);q.run(100);assert(q.ev('S.drops')===1)}
+    if(n==='juice'){q.ev('begin1(2)');q.run(500);const e=q.ev('B.findIndex(b=>!b.length)');l=since(q,()=>q.btn('b'+e,50));assert(l.length>=2,'空瓶子要能吹响')}}
   // 正在响的时候关音效、切后台：排好的也要断
   c.ev('sfx.win();sfx.jeer()');assert(c.left()>5);c.ev('setSound(false)');c.run(250);assert.equal(c.left(),0,n+' 关了音效，排好的还在响');c.ev('setSound(true)');c.run(200);c.ev('sfx.win()');assert(c.left()>3);c.hide(true);c.run(300);assert.equal(c.left(),0,n+' 切后台没断');c.hide(false);c.run(100);assert(since(c,()=>c.ev('sfx.tap()')).length&&c.left()>0,n+' 回来以后没音效了');
+  // 锁屏回来：苹果的声音环境可能坏成各种样子，最多点一下就要重新有声，而且只放一份
+  {const timers=q=>q.every.filter(e=>e.f).length,sleep=(q,f,on)=>{const drops=n==='snack'?q.ev('S.drops'):0;if(on){const b=on==='menu'&&JSON.parse(q.ev("JSON.stringify(hits.find(h=>h.id==='menu'))"));b?q.down(b.x+23,b.y+23):q.down(q.ev('W/2'),q.ev('H/2'));q.run(60)}q.hide(true);f&&f(q.ac);q.run(20000);q.hide(false);q.run(2500);q.pid=(q.pid||1)+1;if(on){assert(!q.ev('dlg'),n+' 按着设置锁屏，回来不能自己打开');if(n==='snack')assert(q.ev('!aiming')&&q.ev('S.drops')===drops,'按着锁屏，回来不能自己掉一个')}},fine=(q,w)=>{assert(on(q)&&q.ac.state==='running'&&!q.ac.dead&&timers(q)===1,n+' 锁屏回来没音乐：'+w);const l=since(q,()=>q.run(3000));assert(l.length>3&&l.every(x=>x.c===q.ac),n+' 锁屏回来音乐没接上：'+w)};
+    const fix=(q,w)=>{const l=since(q,()=>{q.btn('menu',400)});assert(l.some(x=>x.c===q.ac&&!x.c.dead),n+' 回来第一下没声音：'+w);fine(q,w);const a=q.ac;q.btn('dlg0',300);q.run(1500);poke(q);assert(q.ac===a,n+' 好了就别再换：'+w)};
+    for(const[w,o,f]of[['叫不醒',{apple:true,phone:true},a=>{a.state='interrupted';a.dead='hang'}],['钟不走',{apple:true,phone:true},a=>{a.dead='frozen'}],['说在放其实没声',{apple:true,phone:true},a=>{a.dead='mute'}],['别的手机叫不醒',{},a=>{a.dead='hang'}],['别的手机钟不走',{},a=>{a.dead='frozen'}]]){for(const h of['','play','menu']){const q=go(n,{},o);poke(q);assert(on(q));q.run(900);sleep(q,f,h);fix(q,w+(h&&'，手指按着锁的 '+h))}}
+    let q=go(n,{},{apple:true,phone:true});poke(q);sleep(q);fine(q,'没坏，不点也该自己接上');for(let i=0;i<4;i++){sleep(q,a=>{a.dead='hang'});poke(q);q.run(300);fine(q,'连锁几次 '+i)}
+    q=go(n);poke(q);q.lag=true;q.hide(true);q.run(200);q.hide(false);q.run(50);q.late();q.run(300);fine(q,'暂停来晚了'); // 锁屏那句「暂停」回来以后才生效
+    q=go(n,{'mini.sound':'false','mini.music':'false'},{apple:true});poke(q);sleep(q);poke(q);q.run(1000);assert.equal(q.heard.length,0,n+' 全关了，锁屏回来不能响');
+    q=go(n,{},{apple:true,phone:true});poke(q);q.ac.state='interrupted';q.ac.dead='hang';q.ac.onstatechange();q.run(3000);fix(q,'来电话，没切后台')}
+  // 刚打开音效就锁屏、暂停又来得慢：藏起来以后一声都不能新冒出来，回来也不补放
+  {const q=go(n,{'mini.music':'false'});poke(q);q.run(1500);q.ev('setSound(false)');q.run(200);q.lag=true;const l=since(q,()=>{q.ev('setSound(true)');q.hide(true);q.run(300);q.ev('sfx.win();sfx.oink();yell(400,.1);play(SONG.lead,440)');q.run(300);q.late();q.hide(false);q.run(2500)});assert.equal(l.length,0,n+' 锁屏以后还冒出新声音 '+l.length)}
   // 第一下点的是按钮也要有声音
   {const d=go(n,{'mini.music':'false'},{phone:true});d.btn('menu',400);assert(d.heard.length>1,n+' 第一下点设置没声音')}
   console.log(n,'声音 ok：一圈',loop.toFixed(0)+' 秒');

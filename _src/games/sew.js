@@ -67,14 +67,29 @@ function load(){
     const c={};T.forEach((t,i)=>{if(on[i]||tray.includes(i)||side.includes(i))c[t.k]=(c[t.k]||0)+1});if(Object.values(c).some(n=>n%3)||!leftN())return false;return true}}catch(e){}
   return false;
 }
+// 每样东西有自己的声音：纽扣蹦两下，剪刀咔嚓，铃铛叮铃铃……
+const FEEL=[
+  ()=>{sfx.clack(0,.7,1.5);sfx.clack(.08,.4,1.75)},                                                                                      // 纽扣
+  ()=>patter(6,.2,(t,i)=>{tone(520+i%2*130,.035,{at:t,type:'sine',vol:.13});hiss(.015,{at:t,f:1500,vol:.1})}),                           // 线轴骨碌碌
+  ()=>{hiss(.05,{f:5200,q:3,vol:.3});hiss(.08,{at:.09,f:3600,to:6800,q:4,vol:.34});tone(2900,.07,{at:.13,type:'sine',vol:.05})},        // 剪刀咔嚓
+  ()=>{hiss(.18,{f:560,to:260,q:.7,vol:.55});tone(340,.14,{type:'sine',to:170,vol:.32});tone(270,.1,{at:.15,type:'sine',to:150,vol:.18})}, // 毛线球「噗」，弹一下
+  ()=>{tone(3136,.3,{type:'sine',vol:.07});tone(4699,.16,{type:'sine',vol:.035});tone(3136,.12,{at:.09,type:'sine',vol:.03})},           // 别针「叮」
+  ()=>{hiss(.17,{f:2400,to:7000,q:1.3,vol:.34,up:.11});hiss(.13,{at:.18,f:6800,to:3000,q:1.3,vol:.3,up:.03})}, // 蝴蝶结，丝带轻轻一抽
+  ()=>{[0,.055,.11].forEach((at,i)=>{tone(1250+i*220,.028,{at,type:'sine',to:760,vol:.2,up:.003});hiss(.012,{at,f:4600,q:.7,vol:.34})})}, // 针插，扎三下
+  ()=>{hiss(.18,{f:700,to:3000,q:6,vol:.34});sfx.clack(.18,.6,1.2)},                                                                     // 软尺「嗖——嗒」
+  ()=>{tone(1865,.16,{type:'sine',vol:.11});tone(2810,.1,{type:'sine',vol:.07});tone(4120,.05,{type:'sine',vol:.05})},                   // 顶针「当」
+  ()=>{for(const at of[0,.17]){tone(at?165:205,.13,{at,type:'sine',to:85,vol:.38});tone(at?330:410,.08,{at,to:180,vol:.2});hiss(.03,{at,f:420,vol:.2})}}, // 爱心，扑通扑通
+  ()=>[0,1,2,3].forEach(i=>play('glass',Band.tune(i,74),{at:i*.065,vol:.7})),                                                            // 小花，开了
+  ()=>[0,.07,.14].forEach((at,i)=>{tone(2637,.14,{at,type:'sine',vol:.075-i*.015});tone(3520+i*60,.1,{at,type:'sine',vol:.05-i*.01})}), // 铃铛
+  ()=>patter(10,.2,(t,i)=>hiss(.018,{at:t,f:1500+i*380,q:3,vol:.3})),                                                                    // 拉链
+  ()=>[0,.08,.17].forEach((at,i)=>tone(330+i*110,.075,{at,type:'sine',to:820+i*240,vol:.17}))];                                          // 小鱼吐泡泡
 function snap(){past.push({on:on.slice(),tray:tray.slice(),side:side.slice()});if(past.length>150)past.shift()}
 function choose(i,fromSide){
   if(over||done||tray.length>=SLOT)return;const a=fromSide?sidePos(side.indexOf(i)):tilePos(T[i]);
   buzz(8);snap();if(fromSide){side.splice(side.indexOf(i),1);layout()}else on[i]=false;
   // 一样的排在一起
   let at=tray.length;for(let q=tray.length-1;q>=0;q--)if(T[tray[q]].k===T[i].k){at=q+1;break}
-  tray.splice(at,0,i);fly.push({i,x:a.x,y:a.y,s:a.s,t:0,d:.2});
-  const same=tray.filter(q=>T[q].k===T[i].k);tone(NOTE[same.length-1],.1,{vol:.1});hiss(.17,{f:700,to:1700,vol:.045,up:.07}); // 飞过去，落进槽里的声音在 step
+  tray.splice(at,0,i);const same=tray.filter(q=>T[q].k===T[i].k);fly.push({i,x:a.x,y:a.y,s:a.s,t:0,d:.2,n:same.length});FEEL[T[i].k](); // 飞过去，落进槽里的声音在 step
   say(NAMES[T[i].k]+'，槽里第'+same.length+'个');
   if(same.length===3){tray=tray.filter(q=>!same.includes(q));puffs.push({ids:same,at,t:0,kept:tray.slice()});buzz(25);}
   if(!leftN()&&!tray.length){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('sew.top',maxLv)}setTimeout(()=>{if(done){confetti(80);sfx.win()}},420);setTimeout(winDlg,1100)}
@@ -109,15 +124,16 @@ function openMenu(){
     rows:SET_ROWS,btns:[{t:'接着玩',fn:()=>game.back()},{t:'这关重来',alt:true,fn:()=>begin1(lv)}].concat(lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
+  touch:'stitch',
   save,back(){if(over)loseDlg()},
   down(x,y){
     if(over||done||now-spin<350||!calm&&now-enter<600)return; // 东西还在往下落、没显出来，先不让点
     for(const q of sideOn()){const p=sidePos(q);if(x>=p.x&&x<=p.x+p.s&&y>=p.y&&y<=p.y+p.s){choose(side[q],true);return}}
     let m=-1;for(let i=0;i<T.length;i++)if(on[i]){const p=tilePos(T[i]);if(x>=p.x&&x<=p.x+p.s&&y>=p.y&&y<=p.y+p.s&&(m<0||T[i].z>T[m].z))m=i}
-    if(m<0)return;if(isFree(m))choose(m);else{buzz(20);bump={i:m,t:now};sfx.no();poke(300)}
+    if(m<0)return false;if(isFree(m))choose(m);else{buzz(20);bump={i:m,t:now};tone(150,.1,{type:'sine',to:85,vol:.3});hiss(.06,{f:480,vol:.24});hiss(.05,{at:.1,f:420,vol:.16});poke(300)} // 压着的：布底下闷闷两下
   },
-  step(dt){fly=fly.filter(f=>(f.t+=dt)<f.d||(tone(300,.06,{type:'sine',to:190,vol:.13}),false)); // 落进槽里「嗒」
-    puffs=puffs.filter(p=>{p.t+=dt;if(!p.rang&&p.t>=.2){p.rang=true;[0,2,4].forEach((n,q)=>tone(NOTE[n+1],.16,{at:q*.06,vol:.12}));hiss(.24,{at:.04,f:900,to:4200,q:2.2,vol:.11,up:.04})}return p.t<.5}); // 三个收走，拉链声
+  step(dt){fly=fly.filter(f=>(f.t+=dt)<f.d||(tone(300,.06,{type:'sine',to:190,vol:.13}),f.n<3&&play('box',Band.tune(f.n-1,72),{vol:1.3}),false)); // 落进槽里「嗒」，八音盒跟一个音，三个凑成一个和弦
+    puffs=puffs.filter(p=>{p.t+=dt;if(!p.rang&&p.t>=.2){p.rang=true;[0,1,2,3,4].forEach(q=>play('box',Band.tune(q,72),{at:q*.055,vol:1.3}));hiss(.24,{at:.04,f:900,to:4200,q:2.2,vol:.11,up:.04})}return p.t<.5}); // 三个收走，拉链声
     if(dt&&(fly.length||puffs.length))poke(100)},
   draw
 };

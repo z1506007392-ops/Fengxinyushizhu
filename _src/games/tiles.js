@@ -89,11 +89,25 @@ function load(){
     undos=d.undos|0;hints=d.hints|0;mixes=d.mixes|0;over=tray.length>=SLOT;return true}}catch(e){}
   return false;
 }
+// 每张牌有自己的声音，点数越大音越高，都在这首曲子的五声音阶里：万是筝，条是竹琴，筒是小鼓；风是哨，中是锣，发是铜钱，花是八音盒，小猫就喵
+const FIVE=[62,64,67,69,71,74,76,79,81,83,86,88,91];
+function call(k,at,v,up){
+  const n=k%9,f=Band.hz(FIVE[Math.min(n+(up||0),12)]);
+  if(k<9)play('zheng',f,{at,d:.6,vol:.8*v});
+  else if(k<18){play('marimba',f,{at,vol:1.3*v});hiss(.02,{at,f:2400,q:2,vol:.2*v})}
+  else if(k<27){tone(f*.75,.2,{at,type:'sine',to:f*.5,vol:.34*v});hiss(.03,{at,f:900,vol:.2*v})}
+  else if(k<31){const w=Band.hz(FIVE[[0,4,7,10][k-27]]+(up?5:0));tone(w,.3,{at,type:'sine',to:w*1.05,vol:.26*v,up:.05});hiss(.32,{at,f:w,to:w*1.05,q:7,vol:.55*v,up:.06,keep:.4})}
+  else if(k===31)[[1,.3],[1.52,.16],[2.37,.1],[3.1,.05]].forEach(([m,g])=>tone((up?196:147)*m,.6,{at,type:'sine',vol:g*v,to:(up?196:147)*m*.985}));
+  else if(k===32)[0,.05,.11].forEach((q,i)=>{tone(2960+i*420,.12,{at:at+q,type:'sine',vol:.08*v});tone(4700+i*300,.06,{at:at+q,type:'sine',vol:.04*v})});
+  else if(k===33){play('wood',1,{at,vol:5*v});tone(up?520:440,.07,{at,type:'sine',vol:.2*v})}
+  else if(k<38)[0,2].forEach((q,i)=>play('box',Band.hz(FIVE[k-34+q+(up||0)]+12),{at:at+i*.07,vol:1.2*v}));
+  else yell(up?440:372,.17,{at,w:'ma',vol:.3*v,from:.86,to:.82});
+}
 function choose(i){
   if(over||done)return;const p=tilePos(T[i]),k=T[i].k;on[i]=false;glow=glow.includes(i)?glow.filter(g=>g!==i):[];
   const at=tray.findIndex(q=>T[q].k===k);buzz(at<0?8:25);
-  if(at<0){past.push([i,-1,tray.length]);tray.push(i);fly.push({i,slot:tray.length-1,x:p.x,y:p.y,s:p.s,t:0,d:.2});streak=0;tone(560,.08,{vol:.07});if(tray.length===SLOT-1)sfx.near();say(NAMES[k]+'，槽里 '+tray.length+' 张')}
-  else{const j=tray[at];past.push([i,j,at]);tray.splice(at,1);fly=fly.filter(f=>f.i!==j);puffs.push({i,j,slot:at,x:p.x,y:p.y,s:p.s,t:0,n:Math.min(streak++,6)});say('一对'+NAMES[k]+'，收走了')}
+  if(at<0){past.push([i,-1,tray.length]);tray.push(i);fly.push({i,slot:tray.length-1,x:p.x,y:p.y,s:p.s,t:0,d:.2});streak=0;call(k,0,1);if(tray.length===SLOT-1)sfx.near();say(NAMES[k]+'，槽里 '+tray.length+' 张')}
+  else{const j=tray[at];past.push([i,j,at]);tray.splice(at,1);fly=fly.filter(f=>f.i!==j);puffs.push({i,j,slot:at,x:p.x,y:p.y,s:p.s,t:0,n:Math.min(streak++,6)});call(k,0,.7);say('一对'+NAMES[k]+'，收走了')}
   if(!leftN()){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('tiles.top',maxLv)}setTimeout(()=>{if(done){confetti(80);sfx.win()}},420);setTimeout(winDlg,1100)}
   else if(tray.length>=SLOT){over=true;setTimeout(()=>{if(over&&!dlg){sfx.lose();loseDlg()}},450)}
   save();poke(900);
@@ -121,15 +135,16 @@ function openMenu(){
     rows:SET_ROWS,btns:[{t:'接着玩',fn:()=>game.back()},{t:'这关重来',alt:true,fn:()=>begin1(lv)}].concat(lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
+  touch:'ink',
   busy:()=>!dlg&&glow.length>0&&!calm,save,back(){if(over)loseDlg()},
   down(x,y){
     if(over||done||now-spin<350||!calm&&now-enter<600)return; // 牌还在往下落、没显出来，先不让点
     let m=-1;for(let i=0;i<T.length;i++)if(on[i]){const p=tilePos(T[i]);if(x>=p.x&&x<=p.x+p.s&&y>=p.y&&y<=p.y+p.s*RATIO&&(m<0||T[i].z>T[m].z))m=i}
-    if(m<0)return;if(isFree(m)){choose(m);return}
-    const up=pressed(T,on,m),p=tilePos(T[m]);buzz(20);bump={i:m,t:now};sfx.no();poke(300);if(!bits.some(b=>b.s))floater(up?'上面压着牌':'左右都贴住了',p.x+p.s/2,p.y,15,INK);
+    if(m<0)return false;if(isFree(m)){choose(m);return}
+    const up=pressed(T,on,m),p=tilePos(T[m]);buzz(20);bump={i:m,t:now};[0,.1].forEach((at,q)=>{play('wood',1,{at,vol:4-q});tone(170,.07,{at,type:'sine',to:120,vol:.2})});poke(300);if(!bits.some(b=>b.s))floater(up?'上面压着牌':'左右都贴住了',p.x+p.s/2,p.y,15,INK);
   },
   step(dt){fly=fly.filter(f=>(f.t+=dt)<f.d||(sfx.clack(0,.7),false)); // 落进槽里
-    puffs=puffs.filter(p=>{p.t+=dt;if(!p.rang&&p.t>=.17){p.rang=true;sfx.clack(0,.95,1.08);tone(NOTE[p.n],.14,{vol:.13});tone(NOTE[p.n+2],.2,{at:.07,vol:.13})}return p.t<.5}); // 两张碰上，越连越高
+    puffs=puffs.filter(p=>{p.t+=dt;if(!p.rang&&p.t>=.17){p.rang=true;sfx.clack(0,.95,1.08);call(T[p.i].k,.05,.8,2);[0,1,2].forEach(q=>play('zheng',Band.hz(FIVE[Math.min(p.n+q*2+2,12)]),{at:.1+q*.06,d:.5,vol:.55}))}return p.t<.5}); // 两张碰上，越连越高
     if(dt&&(fly.length||puffs.length))poke(100)},
   draw
 };
