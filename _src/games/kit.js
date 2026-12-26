@@ -21,13 +21,13 @@ let ac=null,soundOn=store.get('sound')!==false,musicOn=(m=>m==null?soundOn:m!==f
 Horn.on(c=>{if(ac!==c){ac=c;bus=null}music()});
 function unlock(lift){if(soundOn||musicOn)Horn.wake(lift===true)} // lift：手指刚抬起来，声音坏了可以换新的
 function comeBack(){if(!ac)return;for(const d of[0,500,1500])setTimeout(()=>{if(ac)unlock()},d)} // 锁屏、切后台回来：接着放，没醒就多叫两次
-function music(){Band.sync(ac,musicOn);if(held.length&&ac&&ac.state==='running'){const t=performance.now(),h=held;held=[];h.forEach(x=>{if(t-x[0]<700)x[1]()})}}
+function music(){Band.sync(ac,musicOn);Voice.open(ac);if(held.length&&ac&&ac.state==='running'){const t=performance.now(),h=held;held=[];h.forEach(x=>{if(t-x[0]<700)x[1]()})}}
 // 音效都从 bus 这个总口子出去，关音效、开设置、切后台时一刀切断（fxCut），排好还没响的也不会再响
 // 第一下点屏幕时声音还没醒，这时候该响的先记在 held 里，醒了马上补上；等太久的就算了
 let bus=null,busOf=null,held=[],touchT=-1e9;
 function ready(again){if(!soundOn||document.hidden)return false;const fresh=performance.now()-touchT<700;if(ac&&ac.state==='running'&&!(fresh&&Horn.stale))return true;if(fresh&&held.length<90)held.push([performance.now(),again]);return false}
 function fxOut(){if(!bus||busOf!==ac){busOf=ac;bus=ac.createGain();bus.connect(ac.destination)}return bus}
-function fxCut(){held=[];if(!bus)return;const b=bus,t=busOf.currentTime;bus=null;try{b.gain.setValueAtTime(1,t);b.gain.linearRampToValueAtTime(0,t+.03)}catch(e){}setTimeout(()=>{try{b.disconnect()}catch(e){}},120)}
+function fxCut(){held=[];Voice.stop();if(!bus)return;const b=bus,t=busOf.currentTime;bus=null;try{b.gain.setValueAtTime(1,t);b.gain.linearRampToValueAtTime(0,t+.03)}catch(e){}setTimeout(()=>{try{b.disconnect()}catch(e){}},120)}
 function tone(f,d,o){
   if(!ready(()=>tone(f,d,o)))return;o=o||{};
   try{const t=ac.currentTime+(o.at||0),a=ac.createOscillator(),v=ac.createGain();
@@ -48,6 +48,11 @@ function hiss(d,o){
 }
 // 借乐队的乐器弹一下（乐器名见 band.js 的 INST）；reply 是等到下一个半拍，轻轻应一声
 function play(i,f,o){if(!ready(()=>play(i,f,o)))return;o=o||{};try{Band.voice(ac,fxOut(),i,ac.currentTime+(o.at||0),f,o.d||.3,o.vol||1,o.slide)}catch(e){}}
+// 女声说第 k 句（见 cheer.js），返回这一句（好收回），说不了是 0；praise 是做对一次夸一次
+// p 是替谁说的：说的那句记在 p.say；声音没醒、先记着的时候，它要是作废了（p.off），醒了也不说
+function speak(k,at,p){if(p&&p.off)return 0;const x=ready(()=>speak(k,0,p))?Voice.say(ac,fxOut(),k,at||0):0;if(p)p.say=x;return x}
+const owed=()=>held.length>0&&performance.now()-held[held.length-1][0]<700; // 有声音在等设备醒过来补响
+const praise=Cheer(tone,hiss,play,speak);
 function reply(i,f,vol){play(i,f,{at:Band.beat(),vol:vol||.35})}
 // 小嗓子：锯齿波过两道「口形」，口形从头一个字母滑到后一个，听着就像小家伙开口「哇」「呜」
 const MOUTH={a:[850,1300],o:[480,860],u:[330,720],i:[320,2300],e:[540,1850],m:[400,1450]};
@@ -89,7 +94,7 @@ let buzzOn=store.get('buzz')!==false,tick=false;
 function buzz(ms){if(!buzzOn)return;tick=true;try{if(navigator.vibrate)navigator.vibrate(ms||8)}catch(e){}}
 const SET_ROWS=[{t:'音效',get:()=>soundOn,set:v=>setSound(v)},{t:'音乐',get:()=>musicOn,set:v=>setMusic(v)},{t:'震动',get:()=>buzzOn,set:v=>{buzzOn=v;store.set('buzz',v);if(v)buzz(15)}}];
 function setMusic(v){musicOn=v;store.set('music',v);if(v)unlock();music()}
-function setSound(v){soundOn=v;if(!v)fxCut();store.set('sound',v);store.set('music',musicOn);if(v){unlock();setTimeout(sfx.tap,60)}}
+function setSound(v){soundOn=v;if(!v)fxCut();store.set('sound',v);store.set('music',musicOn);if(v){unlock();Voice.load();setTimeout(sfx.tap,60)}}
 
 function say(t){if(live&&live.textContent!==t)live.textContent=t}
 function poke(ms){due=Math.max(due,ms||400)} // 从下一帧起算：手机卡住、帧来晚了，也至少画一次
@@ -279,4 +284,4 @@ function frame(t){
   g.setTransform(DPR,0,0,DPR,0,0);hits=[];stale=false;g.globalAlpha=1;
   game.step(dlg?0:dt);game.draw(dt);drawGuest(dt);drawBits(dt);if(dlg)drawDlg();drawDabs(dt);
 }
-function begin(){Band.load(SONG);now=performance.now();size();requestAnimationFrame(frame)}
+function begin(){setTimeout(()=>{if(soundOn)Voice.load()},900);Band.load(SONG);now=performance.now();size();requestAnimationFrame(frame)}

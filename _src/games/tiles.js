@@ -75,9 +75,10 @@ function solve(T,on0,tray0,limit){
   const ok=go();solve.n=n;return ok?path.slice():out?undefined:null;
 }
 // --- 状态：on 在桌上，tray 在槽里，其余已经收走。past 记每一步 [牌,和谁配成对(-1 没配),它原来在槽里第几个] ---
-let lv=1,T=[],on=[],tray=[],past=[],undos=5,hints=3,mixes=1,over=false,done=false,glow=[],fly=[],puffs=[],bump=null,backs=[],streak=0,maxLv=store.get('tiles.top')||1,enter=-9999,spin=-9999;
+let lv=1,T=[],on=[],tray=[],past=[],undos=5,hints=3,mixes=1,over=false,done=false,glow=[],fly=[],puffs=[],names=[],bump=null,backs=[],streak=0,maxLv=store.get('tiles.top')||1,enter=-9999,spin=-9999;
 const isFree=i=>loose(T,on,i),leftN=()=>on.filter(Boolean).length+tray.length;
-function fresh(){fly=[];puffs=[];backs=[];glow=[];bump=null}
+function settle(){fly=[];backs=[];glow=[];bump=null}
+function fresh(){settle();puffs=[];names.forEach(p=>p.off=true);names=[];Voice.stop()}
 function begin1(n){lv=n;T=make(n).T;on=T.map(()=>true);tray=[];past=[];undos=5;hints=3;mixes=1;streak=0;over=done=false;fresh();if(W)layout();enter=now;if(!calm)patter(15,.6,t=>sfx.clack(t,.2+Math.random()*.12,.8+Math.random()*.5));poke(1200);save()}
 function save(){if(done){store.set('tiles.now',null);return}store.set('tiles.now',{v:1,lv,ks:T.map(t=>t.k),on:on.map(Number),tray,past,undos,hints,mixes,over})}
 function load(){
@@ -107,14 +108,21 @@ function choose(i){
   if(over||done)return;const p=tilePos(T[i]),k=T[i].k;on[i]=false;glow=glow.includes(i)?glow.filter(g=>g!==i):[];
   const at=tray.findIndex(q=>T[q].k===k);buzz(at<0?8:25);
   if(at<0){past.push([i,-1,tray.length]);tray.push(i);fly.push({i,slot:tray.length-1,x:p.x,y:p.y,s:p.s,t:0,d:.2});streak=0;call(k,0,1);if(tray.length===SLOT-1)sfx.near();say(NAMES[k]+'，槽里 '+tray.length+' 张')}
-  else{const j=tray[at];past.push([i,j,at]);tray.splice(at,1);fly=fly.filter(f=>f.i!==j);puffs.push({i,j,slot:at,x:p.x,y:p.y,s:p.s,t:0,n:Math.min(streak++,6)});call(k,0,.7);say('一对'+NAMES[k]+'，收走了')}
-  if(!leftN()){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('tiles.top',maxLv)}setTimeout(()=>{if(done){confetti(80);sfx.win()}},420);setTimeout(winDlg,1100)}
+  else{const j=tray[at];past.push([i,j,at]);tray.splice(at,1);fly=fly.filter(f=>f.i!==j);puffs.push({i,j,slot:at,x:p.x,y:p.y,s:p.s,t:0,n:Math.min(streak++,6)});call(k,0,Voice.on?.4:.7);say('一对'+NAMES[k]+'，收走了')}
+  if(!leftN()){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('tiles.top',maxLv)}setTimeout(()=>party(),420)}
   else if(tray.length>=SLOT){over=true;setTimeout(()=>{if(over&&!dlg){sfx.lose();loseDlg()}},450)}
   save();poke(900);
 }
+// 两张碰上：女声报牌名（VOICE 的顺序和 NAMES 一样），收得快就排队一个个报；后面的筝越连越高
+function ring(p){
+  p.rang=true;const k=T[p.i].k,h=speak(k,.04,p);sfx.clack(0,.95,1.08);if(!Voice.on)call(k,.05,.8,2);names=names.filter(x=>!x.say||x.say.end>ac.currentTime).slice(-60).concat(p); // names：还没报完、还收得回来的
+  [0,1,2].forEach(q=>play('zheng',Band.hz(FIVE[Math.min(p.n+q*2+2,12)]),{at:.1+q*.06,d:.5,vol:h?.2:.55}))}
+function party(by){ // 收完了：等名字都报完再庆祝（by：最晚等到什么时候，15 秒）。隔一会儿看一眼：声音还没醒就等它补报，中途静音了就不等。开了设置，动画停着，也要先把名字报了
+  if(!done)return;puffs.forEach(p=>p.rang||ring(p));const t=performance.now();by=by||t+15000;if(t<by&&(owed()||Voice.left>0)){setTimeout(()=>party(by),80);return}
+  confetti(80);sfx.win();setTimeout(winDlg,680)}
 function undo(){
   if(done||!past.length){sfx.no();return}if(!undos){ask('撤回用完了','再给 5 次撤回',()=>{undos=5;undo()});return}const[i,j,at]=past.pop();on[i]=true;if(j>=0)tray.splice(Math.min(at,tray.length),0,j);else tray=tray.filter(q=>q!==i);
-  undos--;over=false;streak=0;fresh();sfx.undo();save();poke()}
+  undos--;over=false;streak=0;settle();puffs=puffs.filter(p=>p.i!==i);names=names.filter(p=>p.i!==i||(p.off=true,p.say&&Voice.stop(p.say),false));sfx.undo();save();poke()}
 function hint(){
   if(done||over)return;if(!hints){ask('提示用完了','再给 3 次提示',()=>{hints=3;hint()});return}
   const s=solve(T,on,tray,8000);
@@ -124,7 +132,7 @@ function hint(){
 }
 // 平时只洗桌上的，槽里的牌不动；槽满了才把槽里的放回原处一起洗。洗完都一定还能过
 function reshuffle(){
-  if(done){sfx.no();return}if(!mixes){ask('洗牌用完了','再给 1 次洗牌',()=>{mixes=1;reshuffle()});return}fresh();
+  if(done){sfx.no();return}if(!mixes){ask('洗牌用完了','再给 1 次洗牌',()=>{mixes=1;reshuffle()});return}settle();
   if(tray.length>=SLOT){if(!calm)backs=tray.map((i,q)=>({i,k:T[i].k,q,t:-.07*q,d:.45}));tray.forEach(i=>on[i]=true);tray=[];floater('槽里的牌放回桌上了',W/2,trayY+SS*RATIO/2+6,18,INK);say('槽里的牌放回桌上，一起洗了')}
   else say(tray.length?'桌上的牌重新洗了，槽里的没动':'桌上的牌重新洗了');
   const n=plan(lv).kinds,r=rng(Math.floor(Math.random()*1e9)),seq=order(T,on,r),f=[...new Set(tray.map(i=>T[i].k).concat(faces(n,r)))].slice(0,n),ks=deal(seq.length,n,r,tray.map((_,q)=>q));
@@ -135,7 +143,7 @@ function loseDlg(){
   b.push({t:'这关重来',alt:b.length>0,fn:()=>begin1(lv)});open({title:'槽放满了',body:['还剩 '+leftN()+' 张没收。这关一定能过，换个顺序试试。'],btns:b});
 }
 function openMenu(){
-  fxCut();sfx.tap();open({title:'麻将对对收',body:['点一张牌放进上面的槽，凑成一样的两张就收走，全部收完过关。上面压着牌，或者左右都贴着牌，就点不动。槽里放满 4 张就输了。'],
+  if(!done)fxCut();sfx.tap();open({title:'麻将对对收',body:['点一张牌放进上面的槽，凑成一样的两张就收走，全部收完过关。上面压着牌，或者左右都贴着牌，就点不动。槽里放满 4 张就输了。'],
     rows:SET_ROWS,btns:[{t:'接着玩',fn:()=>game.back()},{t:'这关重来',alt:true,fn:()=>begin1(lv)}].concat(lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
@@ -148,7 +156,7 @@ const game={
     const up=pressed(T,on,m),p=tilePos(T[m]);buzz(20);bump={i:m,t:now};[0,.1].forEach((at,q)=>{play('wood',1,{at,vol:4-q});tone(170,.07,{at,type:'sine',to:120,vol:.2})});poke(300);if(!bits.some(b=>b.s))floater(up?'上面压着牌':'左右都贴住了',p.x+p.s/2,p.y,15,INK);
   },
   step(dt){fly=fly.filter(f=>(f.t+=dt)<f.d||(sfx.clack(0,.7),false)); // 落进槽里
-    puffs=puffs.filter(p=>{p.t+=dt;if(!p.rang&&p.t>=.17){p.rang=true;sfx.clack(0,.95,1.08);call(T[p.i].k,.05,.8,2);[0,1,2].forEach(q=>play('zheng',Band.hz(FIVE[Math.min(p.n+q*2+2,12)]),{at:.1+q*.06,d:.5,vol:.55}))}return p.t<.5}); // 两张碰上，越连越高
+    puffs=puffs.filter(p=>{p.t+=dt;if(!p.rang&&p.t>=.17)ring(p);return p.t<.5}); // 两张碰上
     backs=backs.filter(b=>(b.t+=dt)<b.d||(sfx.clack(0,.8,.85+b.q*.07),false)); // 槽满洗牌：一张张飞回桌上
     if(dt&&(fly.length||puffs.length||backs.length))poke(100)},
   draw

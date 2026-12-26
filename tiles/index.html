@@ -142,6 +142,55 @@ const Band=(()=>{
     pump,compile,get on(){return!!mus}
   };
 })();
+const VOICE={"v":"3a46b8f4","first":0.1357,"at":[0.12,1.03,1.72,2.65,3.51,4.45,5.18,5.94,6.76,7.66,8.42,9.27,10.18,10.99,11.63,12.55,13.49,14.25,15.05,15.94,16.66,17.61,18.54,19.21,19.86,20.69,21.48,22.4,23.17,23.82,24.76,25.46,26.71,27.65,28.42,29.37,30.05,30.66,31.39],"len":[0.79,0.57,0.81,0.74,0.82,0.61,0.64,0.7,0.78,0.64,0.73,0.79,0.69,0.52,0.8,0.82,0.64,0.68,0.77,0.6,0.83,0.81,0.55,0.53,0.71,0.67,0.8,0.65,0.53,0.82,0.58,1.13,0.82,0.65,0.83,0.56,0.49,0.61,0.81]};
+// ---- 女声和喝彩：五个游戏共用。VOICE 是 build.mjs 填的：每句话在 voice.mp3 的第几秒、多长，g 是分类（a 平常夸、b 连着做对、w 过关） ----
+// voice.mp3 进了游戏再悄悄下载，不拖慢打开；没下完、下不来就只有乐器和音效，照样能玩
+const Voice=(()=>{
+  let raw=null,buf=null,off=0,tries=0,busy=false,a=null,tried=null,line=[];const bag={};
+  function load(){if(raw||busy||tries>=5||typeof fetch!=='function')return;busy=true;tries++;fetch('voice.mp3?v='+VOICE.v).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>{raw=b;busy=false;open(a)}).catch(()=>{busy=false})} // 没下来的，下回要说话时再试
+  function open(c){ // 要等声音环境有了才能解开；中途换了新的声音环境就重来
+    a=c;if(buf||!raw||!a||tried===a)return;tried=a;
+    const ok=b=>{if(buf||!b)return;const s=b.getChannelData(0);let i=0;while(i<s.length&&Math.abs(s[i])<.04)i++;off=i/b.sampleRate-VOICE.first;if(!(Math.abs(off)<.2))off=0;buf=b}; // 各家手机解出来的开头空白不一样长，拿第一声对齐
+    try{const p=a.decodeAudioData(raw.slice(0),ok,()=>{});if(p&&p.catch)p.catch(()=>{})}catch(e){}
+  }
+  const cut=x=>{try{const t=x.c.currentTime;x.v.gain.setTargetAtTime(0,t,.015);x.s.stop(t+.1)}catch(e){}}; // 还没轮到的，这么一停就不会再响
+  return{load,open,get on(){return!!buf},
+    get left(){return line.reduce((m,x)=>x.c===a?Math.max(m,x.end-a.currentTime):m,0)},   // 还要几秒才都说完
+    free:gap=>!line.some(x=>x.c===a&&a.currentTime<=x.end+(gap||0)),                      // 都说完、又歇了 gap 秒没有
+    stop(x){const l=x?line.filter(y=>y===x):line;line=x?line.filter(y=>y!==x):[];l.forEach(cut)}, // 收回一句（正说着就断在这儿）；不给就全收回
+    say(c,out,k,at){load();open(c);if(!buf)return 0;                                      // 说第 k 句。前面的没说完就排队，不抢话；攒多了就说快点（最多快四分之一），一个不丢。返回这一句，说不了返回 0
+      try{const n=c.currentTime,d=VOICE.len[k],s=c.createBufferSource(),v=c.createGain();line=line.filter(x=>x.c===c&&x.end>n-9);const t=line.reduce((m,x)=>Math.max(m,x.end+.06),n+at),r=1+Math.min(.25,Math.max(0,t-n-1)*.15),end=t+d/r;
+        s.buffer=buf;s.playbackRate.setValueAtTime(r,t);v.gain.setValueAtTime(VOICE.g?.75:1,t);s.connect(v);v.connect(out);s.start(t,Math.max(0,VOICE.at[k]+off-.01),d+.05);Band.dip(end-n,.45);const x={c,s,v,end};line.push(x);return x}catch(e){return 0}}, // 夸人的话比报牌名轻一点
+    pick(g){const[x,y]=VOICE.g[g];let b=bag[g];if(!b||!b.length){const old=b&&b.last;b=bag[g]=[];for(let i=x;i<y;i++)b.splice(Math.floor(Math.random()*(b.length+1)),0,i);if(b[b.length-1]===old)b.unshift(b.pop())}return b.last=b.pop()} // 一轮里每句只说一次，换轮也不连着重复
+  };
+})();
+// 做对一次夸一次：女声夸一句，跟一小段喝彩；刚说过没几秒就只来喝彩，不唠叨。喝彩轮着来，音高从 Band.tune 取，都在调上
+const Cheer=(tone,hiss,play,speak)=>{
+  const T=(k,lo)=>Band.tune(k,lo||72),S=(f,d,at,vol,to,type)=>tone(f,d,{at,vol,to,type:type||'sine'});
+  const ALL=[
+    (t,v)=>[0,1,2,3,4].forEach(i=>play('glass',T(i+1,74),{at:t+i*.045,vol:.75*v})),                                                 // 亮晶晶
+    (t,v)=>[0,.15,.3].forEach((b,i)=>[0,.011,.024].forEach(q=>hiss(.05,{at:t+b+q,f:1500+i*150,q:.9,vol:.3*v}))),                   // 啪啪啪，拍手
+    (t,v)=>{S(880,.12,t,.1*v,1400);S(1100,.2,t+.15,.1*v,1960)},                                                                    // 吹口哨
+    (t,v)=>{play('box',T(3,76),{at:t,vol:1.4*v});play('box',T(1,76),{at:t+.15,vol:1.4*v})},                                          // 叮咚
+    (t,v)=>[[0,0],[.1,0],[.2,2],[.32,3]].forEach(([q,k],i)=>{const f=T(k,60);tone(f,i>2?.26:.08,{at:t+q,vol:.075*v});tone(f*2,i>2?.22:.07,{at:t+q,type:'square',vol:.018*v})}), // 小喇叭
+    (t,v)=>{S(210,.1,t,.32*v,110);S(160,.12,t+.13,.34*v,80);hiss(.32,{at:t+.28,f:7000,q:.6,vol:.12*v})},                              // 咚咚——嚓
+    (t,v)=>[0,1,2,3,4,5,6].forEach(i=>play('thumb',T(i,62),{at:t+i*.035,vol:(.4+i*.07)*v})),                                       // 哗啦一串
+    (t,v)=>{S(190,.1,t,.24*v,560);S(560,.11,t+.1,.2*v,300);S(300,.14,t+.21,.15*v,620)},                                              // 弹簧 boing
+    (t,v)=>[0,1,2,3].forEach(i=>S(380+i*130,.06,t+i*.075,.17*v,760+i*240)),                                                       // 咕噜咕噜冒泡
+    (t,v)=>{tone(T(0,64),.15,{at:t,vol:.13*v,to:T(3,64)});tone(T(3,64),.24,{at:t+.17,vol:.12*v,to:T(2,64)})},                      // 呜——呼
+    (t,v)=>[0,1,2,3,4,5].forEach(i=>S(2637,.12,t+i*.05,(.055-i*.006)*v)),                                                          // 三角铁滚一串
+    (t,v)=>[0,.1,.2,.35].forEach((q,i)=>{play('wood',1,{at:t+q,vol:(i>2?4:2.6)*v});if(i>2)play('marimba',T(3,60),{at:t+q,vol:.9*v})}), // 嗒嗒嗒——咚
+    (t,v)=>[0,.11].forEach((q,i)=>{S(280+i*80,.05,t+q,.24*v,900+i*200);hiss(.02,{at:t+q,f:1300,vol:.12*v})}),                       // 啵、啵
+    (t,v)=>[0,2,3].forEach((k,i)=>play('pizz',T(k,64),{at:t+i*.09,vol:1.2*v}))                                                     // 蹦蹦跳跳
+  ];
+  let q=[],last=-1,chain=0,lastT=-1e9;
+  const next=()=>{if(!q.length){for(let i=0;i<ALL.length;i++)q.splice(Math.floor(Math.random()*(q.length+1)),0,i);if(q[q.length-1]===last)q.unshift(q.pop())}return last=q.pop()};
+  // at 晚几秒；n 连着第几次（不给就自己数，七秒内算连着）；gap 两句话之间至少歇几秒；mum 这回不说话，只喝彩；vol 喝彩多响；win 过关那句，一定说
+  return o=>{const t=performance.now();chain=t-lastT<7000?chain+1:1;lastT=t;const at=o.at||0,v=o.vol||1,n=o.n||chain;
+    // 还没下到就让 speak 去催一次
+    if(o.win)return speak(Voice.on?Voice.pick('w'):0,at);
+    const d=!Voice.on?speak(0,at):!o.mum&&Voice.free(o.gap==null?3.2:o.gap)?speak(Voice.pick(n%3?'a':'b'),at):0;ALL[next()](d?Math.max(at,Voice.left-.12):at+.12,d?.6*v:v);return d};
+};
 // ---- 公共部分：画布、触摸、按钮、弹窗、声音、存档 ----
 const cv=document.getElementById('c'),pad=document.getElementById('pad'),g=cv.getContext('2d'),live=document.getElementById('live'),probe=document.getElementById('safe');
 const INK='#3c3230',SOFT='#6d5b55',CARD='#fffaf0',EDGE='#dfcfb8',RED='#d63f35',SUN='#f9cc45',GREEN='#3f8f62';
@@ -165,13 +214,13 @@ let ac=null,soundOn=store.get('sound')!==false,musicOn=(m=>m==null?soundOn:m!==f
 Horn.on(c=>{if(ac!==c){ac=c;bus=null}music()});
 function unlock(lift){if(soundOn||musicOn)Horn.wake(lift===true)} // lift：手指刚抬起来，声音坏了可以换新的
 function comeBack(){if(!ac)return;for(const d of[0,500,1500])setTimeout(()=>{if(ac)unlock()},d)} // 锁屏、切后台回来：接着放，没醒就多叫两次
-function music(){Band.sync(ac,musicOn);if(held.length&&ac&&ac.state==='running'){const t=performance.now(),h=held;held=[];h.forEach(x=>{if(t-x[0]<700)x[1]()})}}
+function music(){Band.sync(ac,musicOn);Voice.open(ac);if(held.length&&ac&&ac.state==='running'){const t=performance.now(),h=held;held=[];h.forEach(x=>{if(t-x[0]<700)x[1]()})}}
 // 音效都从 bus 这个总口子出去，关音效、开设置、切后台时一刀切断（fxCut），排好还没响的也不会再响
 // 第一下点屏幕时声音还没醒，这时候该响的先记在 held 里，醒了马上补上；等太久的就算了
 let bus=null,busOf=null,held=[],touchT=-1e9;
 function ready(again){if(!soundOn||document.hidden)return false;const fresh=performance.now()-touchT<700;if(ac&&ac.state==='running'&&!(fresh&&Horn.stale))return true;if(fresh&&held.length<90)held.push([performance.now(),again]);return false}
 function fxOut(){if(!bus||busOf!==ac){busOf=ac;bus=ac.createGain();bus.connect(ac.destination)}return bus}
-function fxCut(){held=[];if(!bus)return;const b=bus,t=busOf.currentTime;bus=null;try{b.gain.setValueAtTime(1,t);b.gain.linearRampToValueAtTime(0,t+.03)}catch(e){}setTimeout(()=>{try{b.disconnect()}catch(e){}},120)}
+function fxCut(){held=[];Voice.stop();if(!bus)return;const b=bus,t=busOf.currentTime;bus=null;try{b.gain.setValueAtTime(1,t);b.gain.linearRampToValueAtTime(0,t+.03)}catch(e){}setTimeout(()=>{try{b.disconnect()}catch(e){}},120)}
 function tone(f,d,o){
   if(!ready(()=>tone(f,d,o)))return;o=o||{};
   try{const t=ac.currentTime+(o.at||0),a=ac.createOscillator(),v=ac.createGain();
@@ -192,6 +241,11 @@ function hiss(d,o){
 }
 // 借乐队的乐器弹一下（乐器名见 band.js 的 INST）；reply 是等到下一个半拍，轻轻应一声
 function play(i,f,o){if(!ready(()=>play(i,f,o)))return;o=o||{};try{Band.voice(ac,fxOut(),i,ac.currentTime+(o.at||0),f,o.d||.3,o.vol||1,o.slide)}catch(e){}}
+// 女声说第 k 句（见 cheer.js），返回这一句（好收回），说不了是 0；praise 是做对一次夸一次
+// p 是替谁说的：说的那句记在 p.say；声音没醒、先记着的时候，它要是作废了（p.off），醒了也不说
+function speak(k,at,p){if(p&&p.off)return 0;const x=ready(()=>speak(k,0,p))?Voice.say(ac,fxOut(),k,at||0):0;if(p)p.say=x;return x}
+const owed=()=>held.length>0&&performance.now()-held[held.length-1][0]<700; // 有声音在等设备醒过来补响
+const praise=Cheer(tone,hiss,play,speak);
 function reply(i,f,vol){play(i,f,{at:Band.beat(),vol:vol||.35})}
 // 小嗓子：锯齿波过两道「口形」，口形从头一个字母滑到后一个，听着就像小家伙开口「哇」「呜」
 const MOUTH={a:[850,1300],o:[480,860],u:[330,720],i:[320,2300],e:[540,1850],m:[400,1450]};
@@ -233,7 +287,7 @@ let buzzOn=store.get('buzz')!==false,tick=false;
 function buzz(ms){if(!buzzOn)return;tick=true;try{if(navigator.vibrate)navigator.vibrate(ms||8)}catch(e){}}
 const SET_ROWS=[{t:'音效',get:()=>soundOn,set:v=>setSound(v)},{t:'音乐',get:()=>musicOn,set:v=>setMusic(v)},{t:'震动',get:()=>buzzOn,set:v=>{buzzOn=v;store.set('buzz',v);if(v)buzz(15)}}];
 function setMusic(v){musicOn=v;store.set('music',v);if(v)unlock();music()}
-function setSound(v){soundOn=v;if(!v)fxCut();store.set('sound',v);store.set('music',musicOn);if(v){unlock();setTimeout(sfx.tap,60)}}
+function setSound(v){soundOn=v;if(!v)fxCut();store.set('sound',v);store.set('music',musicOn);if(v){unlock();Voice.load();setTimeout(sfx.tap,60)}}
 
 function say(t){if(live&&live.textContent!==t)live.textContent=t}
 function poke(ms){due=Math.max(due,ms||400)} // 从下一帧起算：手机卡住、帧来晚了，也至少画一次
@@ -423,7 +477,7 @@ function frame(t){
   g.setTransform(DPR,0,0,DPR,0,0);hits=[];stale=false;g.globalAlpha=1;
   game.step(dlg?0:dt);game.draw(dt);drawGuest(dt);drawBits(dt);if(dlg)drawDlg();drawDabs(dt);
 }
-function begin(){Band.load(SONG);now=performance.now();size();requestAnimationFrame(frame)}
+function begin(){setTimeout(()=>{if(soundOn)Voice.load()},900);Band.load(SONG);now=performance.now();size();requestAnimationFrame(frame)}
 // ---- 麻将对对收 ----
 const SLOT=4,RATIO=1.24,KINDS=39; // 0-8 万，9-17 条，18-26 筒，27-33 东南西北中發白，34-37 梅兰竹菊，38 猫
 const NUM='一二三四五六七八九',NAMES=[...NUM].map(c=>c+'万').concat([...NUM].map(c=>c+'条'),[...NUM].map(c=>c+'筒'),['东','南','西','北','中','发','白板','梅','兰','竹','菊','小猫']);
@@ -501,9 +555,10 @@ function solve(T,on0,tray0,limit){
   const ok=go();solve.n=n;return ok?path.slice():out?undefined:null;
 }
 // --- 状态：on 在桌上，tray 在槽里，其余已经收走。past 记每一步 [牌,和谁配成对(-1 没配),它原来在槽里第几个] ---
-let lv=1,T=[],on=[],tray=[],past=[],undos=5,hints=3,mixes=1,over=false,done=false,glow=[],fly=[],puffs=[],bump=null,backs=[],streak=0,maxLv=store.get('tiles.top')||1,enter=-9999,spin=-9999;
+let lv=1,T=[],on=[],tray=[],past=[],undos=5,hints=3,mixes=1,over=false,done=false,glow=[],fly=[],puffs=[],names=[],bump=null,backs=[],streak=0,maxLv=store.get('tiles.top')||1,enter=-9999,spin=-9999;
 const isFree=i=>loose(T,on,i),leftN=()=>on.filter(Boolean).length+tray.length;
-function fresh(){fly=[];puffs=[];backs=[];glow=[];bump=null}
+function settle(){fly=[];backs=[];glow=[];bump=null}
+function fresh(){settle();puffs=[];names.forEach(p=>p.off=true);names=[];Voice.stop()}
 function begin1(n){lv=n;T=make(n).T;on=T.map(()=>true);tray=[];past=[];undos=5;hints=3;mixes=1;streak=0;over=done=false;fresh();if(W)layout();enter=now;if(!calm)patter(15,.6,t=>sfx.clack(t,.2+Math.random()*.12,.8+Math.random()*.5));poke(1200);save()}
 function save(){if(done){store.set('tiles.now',null);return}store.set('tiles.now',{v:1,lv,ks:T.map(t=>t.k),on:on.map(Number),tray,past,undos,hints,mixes,over})}
 function load(){
@@ -533,14 +588,21 @@ function choose(i){
   if(over||done)return;const p=tilePos(T[i]),k=T[i].k;on[i]=false;glow=glow.includes(i)?glow.filter(g=>g!==i):[];
   const at=tray.findIndex(q=>T[q].k===k);buzz(at<0?8:25);
   if(at<0){past.push([i,-1,tray.length]);tray.push(i);fly.push({i,slot:tray.length-1,x:p.x,y:p.y,s:p.s,t:0,d:.2});streak=0;call(k,0,1);if(tray.length===SLOT-1)sfx.near();say(NAMES[k]+'，槽里 '+tray.length+' 张')}
-  else{const j=tray[at];past.push([i,j,at]);tray.splice(at,1);fly=fly.filter(f=>f.i!==j);puffs.push({i,j,slot:at,x:p.x,y:p.y,s:p.s,t:0,n:Math.min(streak++,6)});call(k,0,.7);say('一对'+NAMES[k]+'，收走了')}
-  if(!leftN()){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('tiles.top',maxLv)}setTimeout(()=>{if(done){confetti(80);sfx.win()}},420);setTimeout(winDlg,1100)}
+  else{const j=tray[at];past.push([i,j,at]);tray.splice(at,1);fly=fly.filter(f=>f.i!==j);puffs.push({i,j,slot:at,x:p.x,y:p.y,s:p.s,t:0,n:Math.min(streak++,6)});call(k,0,Voice.on?.4:.7);say('一对'+NAMES[k]+'，收走了')}
+  if(!leftN()){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('tiles.top',maxLv)}setTimeout(()=>party(),420)}
   else if(tray.length>=SLOT){over=true;setTimeout(()=>{if(over&&!dlg){sfx.lose();loseDlg()}},450)}
   save();poke(900);
 }
+// 两张碰上：女声报牌名（VOICE 的顺序和 NAMES 一样），收得快就排队一个个报；后面的筝越连越高
+function ring(p){
+  p.rang=true;const k=T[p.i].k,h=speak(k,.04,p);sfx.clack(0,.95,1.08);if(!Voice.on)call(k,.05,.8,2);names=names.filter(x=>!x.say||x.say.end>ac.currentTime).slice(-60).concat(p); // names：还没报完、还收得回来的
+  [0,1,2].forEach(q=>play('zheng',Band.hz(FIVE[Math.min(p.n+q*2+2,12)]),{at:.1+q*.06,d:.5,vol:h?.2:.55}))}
+function party(by){ // 收完了：等名字都报完再庆祝（by：最晚等到什么时候，15 秒）。隔一会儿看一眼：声音还没醒就等它补报，中途静音了就不等。开了设置，动画停着，也要先把名字报了
+  if(!done)return;puffs.forEach(p=>p.rang||ring(p));const t=performance.now();by=by||t+15000;if(t<by&&(owed()||Voice.left>0)){setTimeout(()=>party(by),80);return}
+  confetti(80);sfx.win();setTimeout(winDlg,680)}
 function undo(){
   if(done||!past.length){sfx.no();return}if(!undos){ask('撤回用完了','再给 5 次撤回',()=>{undos=5;undo()});return}const[i,j,at]=past.pop();on[i]=true;if(j>=0)tray.splice(Math.min(at,tray.length),0,j);else tray=tray.filter(q=>q!==i);
-  undos--;over=false;streak=0;fresh();sfx.undo();save();poke()}
+  undos--;over=false;streak=0;settle();puffs=puffs.filter(p=>p.i!==i);names=names.filter(p=>p.i!==i||(p.off=true,p.say&&Voice.stop(p.say),false));sfx.undo();save();poke()}
 function hint(){
   if(done||over)return;if(!hints){ask('提示用完了','再给 3 次提示',()=>{hints=3;hint()});return}
   const s=solve(T,on,tray,8000);
@@ -550,7 +612,7 @@ function hint(){
 }
 // 平时只洗桌上的，槽里的牌不动；槽满了才把槽里的放回原处一起洗。洗完都一定还能过
 function reshuffle(){
-  if(done){sfx.no();return}if(!mixes){ask('洗牌用完了','再给 1 次洗牌',()=>{mixes=1;reshuffle()});return}fresh();
+  if(done){sfx.no();return}if(!mixes){ask('洗牌用完了','再给 1 次洗牌',()=>{mixes=1;reshuffle()});return}settle();
   if(tray.length>=SLOT){if(!calm)backs=tray.map((i,q)=>({i,k:T[i].k,q,t:-.07*q,d:.45}));tray.forEach(i=>on[i]=true);tray=[];floater('槽里的牌放回桌上了',W/2,trayY+SS*RATIO/2+6,18,INK);say('槽里的牌放回桌上，一起洗了')}
   else say(tray.length?'桌上的牌重新洗了，槽里的没动':'桌上的牌重新洗了');
   const n=plan(lv).kinds,r=rng(Math.floor(Math.random()*1e9)),seq=order(T,on,r),f=[...new Set(tray.map(i=>T[i].k).concat(faces(n,r)))].slice(0,n),ks=deal(seq.length,n,r,tray.map((_,q)=>q));
@@ -561,7 +623,7 @@ function loseDlg(){
   b.push({t:'这关重来',alt:b.length>0,fn:()=>begin1(lv)});open({title:'槽放满了',body:['还剩 '+leftN()+' 张没收。这关一定能过，换个顺序试试。'],btns:b});
 }
 function openMenu(){
-  fxCut();sfx.tap();open({title:'麻将对对收',body:['点一张牌放进上面的槽，凑成一样的两张就收走，全部收完过关。上面压着牌，或者左右都贴着牌，就点不动。槽里放满 4 张就输了。'],
+  if(!done)fxCut();sfx.tap();open({title:'麻将对对收',body:['点一张牌放进上面的槽，凑成一样的两张就收走，全部收完过关。上面压着牌，或者左右都贴着牌，就点不动。槽里放满 4 张就输了。'],
     rows:SET_ROWS,btns:[{t:'接着玩',fn:()=>game.back()},{t:'这关重来',alt:true,fn:()=>begin1(lv)}].concat(lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
@@ -574,7 +636,7 @@ const game={
     const up=pressed(T,on,m),p=tilePos(T[m]);buzz(20);bump={i:m,t:now};[0,.1].forEach((at,q)=>{play('wood',1,{at,vol:4-q});tone(170,.07,{at,type:'sine',to:120,vol:.2})});poke(300);if(!bits.some(b=>b.s))floater(up?'上面压着牌':'左右都贴住了',p.x+p.s/2,p.y,15,INK);
   },
   step(dt){fly=fly.filter(f=>(f.t+=dt)<f.d||(sfx.clack(0,.7),false)); // 落进槽里
-    puffs=puffs.filter(p=>{p.t+=dt;if(!p.rang&&p.t>=.17){p.rang=true;sfx.clack(0,.95,1.08);call(T[p.i].k,.05,.8,2);[0,1,2].forEach(q=>play('zheng',Band.hz(FIVE[Math.min(p.n+q*2+2,12)]),{at:.1+q*.06,d:.5,vol:.55}))}return p.t<.5}); // 两张碰上，越连越高
+    puffs=puffs.filter(p=>{p.t+=dt;if(!p.rang&&p.t>=.17)ring(p);return p.t<.5}); // 两张碰上
     backs=backs.filter(b=>(b.t+=dt)<b.d||(sfx.clack(0,.8,.85+b.q*.07),false)); // 槽满洗牌：一张张飞回桌上
     if(dt&&(fly.length||puffs.length||backs.length))poke(100)},
   draw

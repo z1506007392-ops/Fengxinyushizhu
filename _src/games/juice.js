@@ -38,7 +38,7 @@ function make(lv){
 }
 // --- 状态 ---
 let lv=1,B=[],known=[],past=[],hints=3,extra=1,sel=-1,anim=null,queue=[],done=false,lifts=[],marks=store.get('juice.mark')===true,maxLv=store.get('juice.top')||1,glow=null,shown=-1,steps=0;
-function begin1(n){lv=n;B=make(n);known=B.map(b=>b.map((_,i)=>!cover(n)||i===b.length-1));past=[];hints=3;extra=1;reset();save()}
+function begin1(n){Voice.stop();lv=n;B=make(n);known=B.map(b=>b.map((_,i)=>!cover(n)||i===b.length-1));past=[];hints=3;extra=1;reset();save()}
 function reset(){sel=-1;anim=null;queue=[];done=false;glow=null;lifts=B.map(()=>0);steps=past.length;if(W)layout();poke(600)}
 function save(){if(done){store.set('juice.now',null);return}store.set('juice.now',{v:1,lv,B,known,past:past.slice(-60),hints,extra})}
 function load(){
@@ -82,8 +82,8 @@ function after(){
   const j=anim.j,i=anim.i,hid=B[i].length&&!known[i][B[i].length-1];anim=null;seeTop(i);save();
   if(hid){hiss(.16,{f:900,to:3600,vol:.07,up:.04});tone(1319,.12,{at:.08,type:'sine',vol:.06})} // 下面那层露出来了
   if(full(B[j])){buzz(25);const p=pos[j];[0,1,2,3].forEach(k=>play('glass',Band.tune(k,72),{at:k*.06,vol:1.1}));B.map((b,q)=>q).filter(q=>q!==j&&full(B[q])).slice(0,6).forEach((q,k)=>ring(q,.42+k*.1,.5));tone(260,.08,{at:.24,type:'sine',to:560,vol:.2});hiss(.03,{at:.24,f:1100,vol:.16}); // 塞子「啵」，前面分好的几瓶挨个应一声
-    floater(COL[topOf(B[j])][1]+'装好了',p.x+BWD/2,p.y-16,15,INK);capT[j]=now}
-  if(won(B)){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('juice.top',maxLv)}store.set('juice.now',null);confetti(70);sfx.win();setTimeout(winDlg,650);return}
+    floater(COL[topOf(B[j])][1]+'装好了',p.x+BWD/2,p.y-16,15,INK);capT[j]=now;if(!won(B))praise({at:.34,mum:B.filter(b=>b.length&&!full(b)).length<3})} // 分好一瓶夸一次
+  if(won(B)){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('juice.top',maxLv)}store.set('juice.now',null);confetti(70);sfx.win();praise({win:true,at:.6});setTimeout(winDlg,650);return}
   while(queue.length&&!anim&&!done)tap(queue.shift());if(anim)return;
   if(dead(B))stuck();
 }

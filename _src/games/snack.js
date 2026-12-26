@@ -19,7 +19,7 @@ let aim=BW/2,aiming=false,cool=0,combo=0,comboT=0,picking=false,quake=0,acc=0,sa
 const curK=()=>Q[S.drops%Q.length],nextK=()=>Q[(S.drops+1)%Q.length],leftN=()=>P.limit?P.limit+S.more-S.drops:99;
 
 function start(lv){
-  P=plan(lv);Q=bagOf(P,lv);S={lv,b:[],shake:1,pick:1,more:0,over:0,drops:0};
+  Voice.stop();  P=plan(lv);Q=bagOf(P,lv);S={lv,b:[],shake:1,pick:1,more:0,over:0,drops:0};
   const r=rng(P.seed+5);for(let i=0;i<P.burnt;i++)S.b.push(ball(BURNT,30+r()*(BW-60),BH-30-i*22,r()*6,true));
   aim=BW/2;picking=false;cool=0;combo=0;danger=false;calmT=0;merged=0;save();poke(2500);
 }
@@ -74,6 +74,7 @@ function merge(){
     crack(x,y,k<=LAST?KIND[k].r:a.R);
     if(combo>1)floater('连'+combo,ox+x*sc,oy+(y-KIND[a.k].r)*sc,20,RED);
     const up=Math.min(k+combo-2,8);[0,1,2].forEach(i=>play('marimba',Band.tune(up+i,60),{at:i*.06,vol:1-i*.15}));squeak(Math.min(k,LAST),.05,1,true); // 木琴一串往上，新点心「哇」一声
+    if(!S.over)praise({at:.16,n:combo>2?3:1,gap:3.5,vol:.8,mum:k<3&&combo<3}); // 合成一个夸一次；小的只喝彩，中个往上、连着合才开口
     if(combo===3)[...S.b].sort((p,q)=>q.k-p.k).slice(0,3).forEach((b,i)=>squeak(b.k,.24+i*.07,.7,true));                                     // 连三：大家一起起哄
     tone(260-k*14,.13,{type:'sine',to:620-k*40,vol:.13});if(k>5)tone(190,.3,{at:.03,type:'sine',to:85,vol:.2}); // 「啵」，大个的再沉一下
     buzz(combo>1?25:14);
@@ -96,7 +97,7 @@ function land(b){
 }
 function made(k){
   if(k>topMade){topMade=k;store.set('snack.top',k)}
-  if(k===P.goal&&!S.over){S.over=3;danger=false;const lv=S.lv;if(lv+1>topLv){topLv=lv+1;store.set('snack.lv',topLv)}store.set('snack.now',null);confetti(70);sfx.win();setTimeout(()=>{if(S.over===3)winDlg(lv)},1100)}
+  if(k===P.goal&&!S.over){S.over=3;danger=false;const lv=S.lv;if(lv+1>topLv){topLv=lv+1;store.set('snack.lv',topLv)}store.set('snack.now',null);confetti(70);sfx.win();praise({win:true,at:.6});setTimeout(()=>{if(S.over===3)winDlg(lv)},1100)}
 }
 function winDlg(lv){
   const p=plan(lv+1);open({title:'第 '+lv+' 关，'+KIND[P.goal].n+'出笼了',body:[lv===1?'教学结束，下一关开始难很多。要做出'+KIND[p.goal].n+'，放的个数有限。黑乎乎的焦饼不能合，在它旁边合出点心就会碎。':P.limit?'还剩 '+leftN()+' 个没用上。':''].filter(Boolean),picH:128,pic:()=>art(P.goal,54),btns:[{t:'下一关',fn:()=>start(lv+1)}]});
