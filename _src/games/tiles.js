@@ -37,10 +37,10 @@ function order(T,on0,r){ // 一种能拆完的顺序，有时会顺着一处往�
     c=c||free[Math.floor(r()*free.length)];on[c.id]=false;out.push(c.id);prev=c}
   return out;
 }
-function deal(n,kinds,r){ // 照拆的顺序发牌面：槽里任何时候最多留 3 张不成对的
-  const open=[],out=[];let pool=[];
+function deal(n,kinds,r,held){ // 照拆的顺序发牌面：槽里任何时候最多留 3 张不成对的。held 是洗牌前就在槽里的，最先给它们配对
+  const open=(held||[]).slice(),out=[],h=open.length;let pool=[];
   for(let q=0;q<n;q++){const rem=n-q;
-    if(open.length<rem&&open.length<SLOT-1&&(!open.length||r()<.64)){
+    if(q>=h&&open.length<rem&&open.length<SLOT-1&&(!open.length||r()<.64)){
       if(pool.length<=SLOT)pool=pool.concat(mix(Array.from({length:kinds},(_,i)=>i),r));
       const k=pool.splice(pool.findIndex(k=>!open.includes(k)),1)[0];open.push(k);out.push(k)}
     else out.push(open.splice(Math.floor(r()*open.length),1)[0]);
@@ -75,9 +75,9 @@ function solve(T,on0,tray0,limit){
   const ok=go();solve.n=n;return ok?path.slice():out?undefined:null;
 }
 // --- 状态：on 在桌上，tray 在槽里，其余已经收走。past 记每一步 [牌,和谁配成对(-1 没配),它原来在槽里第几个] ---
-let lv=1,T=[],on=[],tray=[],past=[],undos=5,hints=3,mixes=1,over=false,done=false,glow=[],fly=[],puffs=[],bump=null,streak=0,maxLv=store.get('tiles.top')||1,enter=-9999,spin=-9999;
+let lv=1,T=[],on=[],tray=[],past=[],undos=5,hints=3,mixes=1,over=false,done=false,glow=[],fly=[],puffs=[],bump=null,backs=[],streak=0,maxLv=store.get('tiles.top')||1,enter=-9999,spin=-9999;
 const isFree=i=>loose(T,on,i),leftN=()=>on.filter(Boolean).length+tray.length;
-function fresh(){fly=[];puffs=[];glow=[];bump=null}
+function fresh(){fly=[];puffs=[];backs=[];glow=[];bump=null}
 function begin1(n){lv=n;T=make(n).T;on=T.map(()=>true);tray=[];past=[];undos=5;hints=3;mixes=1;streak=0;over=done=false;fresh();if(W)layout();enter=now;if(!calm)patter(15,.6,t=>sfx.clack(t,.2+Math.random()*.12,.8+Math.random()*.5));poke(1200);save()}
 function save(){if(done){store.set('tiles.now',null);return}store.set('tiles.now',{v:1,lv,ks:T.map(t=>t.k),on:on.map(Number),tray,past,undos,hints,mixes,over})}
 function load(){
@@ -122,9 +122,13 @@ function hint(){
   const b=[];if(past.length)b.push({t:'撤回一步',fn:undo});b.push({t:'洗牌',alt:b.length>0,fn:reshuffle});b.push({t:'接着想想',alt:true});
   open({title:s===null?'这样走不通了':'这一步不好说',body:[s===null?'剩下的牌怎么拿都会把槽放满。退几步或者洗牌再来，这次不扣提示。':'没找到稳妥的走法。退几步或者洗牌会容易些，这次不扣提示。'],btns:b});
 }
-function reshuffle(){ // 槽里的牌放回原处，桌上的全部重新发，发完还是一定能过
-  if(done){sfx.no();return}if(!mixes){ask('洗牌用完了','再给 1 次洗牌',()=>{mixes=1;reshuffle()});return}tray.forEach(i=>on[i]=true);tray=[];const r=rng(Math.floor(Math.random()*1e9)),seq=order(T,on,r),f=faces(plan(lv).kinds,r),ks=deal(seq.length,plan(lv).kinds,r);
-  seq.forEach((i,q)=>T[i].k=f[ks[q]]);mixes--;over=false;past=[];streak=0;fresh();spin=now;sfx.mix();if(!calm)patter(22,.58,t=>sfx.clack(t,.16+Math.random()*.16,.7+Math.random()*.6));save();poke(700)}
+// 平时只洗桌上的，槽里的牌不动；槽满了才把槽里的放回原处一起洗。洗完都一定还能过
+function reshuffle(){
+  if(done){sfx.no();return}if(!mixes){ask('洗牌用完了','再给 1 次洗牌',()=>{mixes=1;reshuffle()});return}fresh();
+  if(tray.length>=SLOT){if(!calm)backs=tray.map((i,q)=>({i,k:T[i].k,q,t:-.07*q,d:.45}));tray.forEach(i=>on[i]=true);tray=[];floater('槽里的牌放回桌上了',W/2,trayY+SS*RATIO/2+6,18,INK);say('槽里的牌放回桌上，一起洗了')}
+  else say(tray.length?'桌上的牌重新洗了，槽里的没动':'桌上的牌重新洗了');
+  const n=plan(lv).kinds,r=rng(Math.floor(Math.random()*1e9)),seq=order(T,on,r),f=[...new Set(tray.map(i=>T[i].k).concat(faces(n,r)))].slice(0,n),ks=deal(seq.length,n,r,tray.map((_,q)=>q));
+  seq.forEach((i,q)=>T[i].k=f[ks[q]]);mixes--;over=false;past=[];streak=0;spin=now;sfx.mix();if(!calm)patter(22,.58,t=>sfx.clack(t,.16+Math.random()*.16,.7+Math.random()*.6));save();poke(700)}
 function winDlg(){if(!done)return;const n=lv;open({title:'第 '+n+' 关，收干净了',body:[],picH:96,pic:()=>{[9,38,32].forEach((k,i)=>{g.save();g.translate((i-1)*68,0);g.rotate((i-1)*.12);box(-30.5,-37.5,61,60*RATIO,10,EDGE);tile(k,-29,-36,58,true);g.restore()})},btns:[{t:'下一关',fn:()=>begin1(n+1)}]})}
 function loseDlg(){
   const b=[];if(past.length)b.push({t:'撤回一步',fn:undo});b.push({t:'放回去，重新洗牌',alt:b.length>0,fn:reshuffle});
@@ -138,14 +142,15 @@ const game={
   touch:'ink',
   busy:()=>!dlg&&glow.length>0&&!calm,save,back(){if(over)loseDlg()},
   down(x,y){
-    if(over||done||now-spin<350||!calm&&now-enter<600)return; // 牌还在往下落、没显出来，先不让点
+    if(over||done||backs.length||now-spin<350||!calm&&now-enter<600)return; // 牌还在往下落、没显出来，先不让点
     let m=-1;for(let i=0;i<T.length;i++)if(on[i]){const p=tilePos(T[i]);if(x>=p.x&&x<=p.x+p.s&&y>=p.y&&y<=p.y+p.s*RATIO&&(m<0||T[i].z>T[m].z))m=i}
     if(m<0)return false;if(isFree(m)){choose(m);return}
     const up=pressed(T,on,m),p=tilePos(T[m]);buzz(20);bump={i:m,t:now};[0,.1].forEach((at,q)=>{play('wood',1,{at,vol:4-q});tone(170,.07,{at,type:'sine',to:120,vol:.2})});poke(300);if(!bits.some(b=>b.s))floater(up?'上面压着牌':'左右都贴住了',p.x+p.s/2,p.y,15,INK);
   },
   step(dt){fly=fly.filter(f=>(f.t+=dt)<f.d||(sfx.clack(0,.7),false)); // 落进槽里
     puffs=puffs.filter(p=>{p.t+=dt;if(!p.rang&&p.t>=.17){p.rang=true;sfx.clack(0,.95,1.08);call(T[p.i].k,.05,.8,2);[0,1,2].forEach(q=>play('zheng',Band.hz(FIVE[Math.min(p.n+q*2+2,12)]),{at:.1+q*.06,d:.5,vol:.55}))}return p.t<.5}); // 两张碰上，越连越高
-    if(dt&&(fly.length||puffs.length))poke(100)},
+    backs=backs.filter(b=>(b.t+=dt)<b.d||(sfx.clack(0,.8,.85+b.q*.07),false)); // 槽满洗牌：一张张飞回桌上
+    if(dt&&(fly.length||puffs.length||backs.length))poke(100)},
   draw
 };
 
@@ -172,7 +177,8 @@ function draw(){
   for(let q=0;q<SLOT;q++){const p=slotPos(q);box(p.x,p.y,p.s,p.s*RATIO,8,'rgba(20,25,35,.34)')}
   // 桌上的牌
   const sp=clamp((now-spin)/600,0,1),en=clamp((now-enter)/700,0,1),idx=T.map((t,i)=>i).filter(i=>on[i]).sort((a,b)=>T[a].z-T[b].z||T[a].y-T[b].y||T[a].x-T[b].x);
-  idx.forEach((i,q)=>{const p=tilePos(T[i]),h=TS*RATIO;let x=p.x,y=p.y;
+  const away=new Set(backs.map(b=>b.i));
+  idx.forEach((i,q)=>{if(away.has(i))return;const p=tilePos(T[i]),h=TS*RATIO;let x=p.x,y=p.y;
     if(en<1&&!calm){const k=ease(en*1.6-q/idx.length*.6);y-=(1-k)*60;g.globalAlpha=clamp(k*1.5,0,1)}
     if(bump&&bump.i===i&&now-bump.t<240&&!calm)x+=Math.sin((now-bump.t)/20)*3;
     const lit=glow.includes(i);if(lit&&!calm)y-=3+Math.sin(now/170)*3;
@@ -184,6 +190,8 @@ function draw(){
   puffs.forEach(p=>{const a=slotPos(p.slot),k=inout(p.t/.2),e=clamp((p.t-.2)/.3,0,1),s=lerp(p.s,a.s,k),x=lerp(p.x,a.x,k),y=lerp(p.y,a.y,k)-Math.sin(k*Math.PI)*12;
     g.globalAlpha=1-e;const z=1+e*.25,w=a.s*z,d=e*10;tile(T[p.j].k,a.x-(w-a.s)/2-d,a.y-(w-a.s)/2-e*22,w,true);tile(T[p.i].k,x-(z-1)*s/2+d,y-(z-1)*s/2-e*22,s*z,true);g.globalAlpha=1});
   fly.forEach(f=>{const q=tray.indexOf(f.i);if(q<0)return;const p=slotPos(q),k=inout(f.t/f.d);tile(T[f.i].k,lerp(f.x,p.x,k),lerp(f.y,p.y,k)-Math.sin(k*Math.PI)*12,lerp(f.s,p.s,k),true)});
+  backs.forEach(b=>{const a=slotPos(b.q),p=tilePos(T[b.i]),k=inout(clamp(b.t/b.d,0,1)),s=lerp(a.s,p.s,k),x=lerp(a.x,p.x,k),y=lerp(a.y,p.y,k)-Math.sin(k*Math.PI)*14; // 飞到一半翻个面，换成新牌
+    g.save();g.translate(x+s/2,0);g.scale(Math.max(.06,Math.abs(Math.cos(k*Math.PI))),1);g.translate(-x-s/2,0);tile(k<.5?b.k:T[b.i].k,x,y,s,true);g.restore()});
   head('第 '+lv+' 关','还剩 '+leftN()+' 张');
   if(lv===1&&!done&&!over){const n=leftN(),m=!past.length?'点两头的牌，放进上面的槽':on[7]&&on[1]&&on[2]?'左右都贴住的牌，点不动':on[7]?'下面那张被压住了，先拿上面的':'凑齐两张就收走，槽满 4 张就输';
     g.font=font(16);const w=g.measureText(m).width+32,y=toolsY-34;box(X0+CW/2-w/2,y-18,w,36,18,CARD);text(m,X0+CW/2,y,16,INK)}
