@@ -16,38 +16,61 @@ const store={
   set(k,v){const s=JSON.stringify(v);mem[k]=s;try{localStorage.setItem('mini.'+k,s)}catch(e){}}
 };
 
-// 声音：第一次点屏幕之后才会响
-let ac=null,soundOn=store.get('sound')!==false;
-function unlock(){if(!soundOn)return;try{const A=window.AudioContext||window.webkitAudioContext;if(!A)return;ac=ac||new A();if(ac.state!=='running'){const p=ac.resume();if(p&&p.catch)p.catch(()=>{})}}catch(e){ac=null}}
+// 声音：第一次点屏幕之后才会响。音效和音乐各管各的开关；以前关过声音的人，音乐也先不响
+let ac=null,soundOn=store.get('sound')!==false,musicOn=(m=>m==null?soundOn:m!==false)(store.get('music'));
+function unlock(){if(!soundOn&&!musicOn)return;try{const A=window.AudioContext||window.webkitAudioContext;if(!A)return;if(!ac){ac=new A();ac.onstatechange=music}if(ac.state!=='running'){const p=ac.resume();if(p&&p.then)p.then(music,()=>{})}}catch(e){ac=null}music()}
+function music(){Band.sync(ac,musicOn);if(held.length&&ac&&ac.state==='running'){const t=performance.now(),h=held;held=[];h.forEach(x=>{if(t-x[0]<700)x[1]()})}}
+// 音效都从 bus 这个总口子出去，关音效、开设置、切后台时一刀切断（fxCut），排好还没响的也不会再响
+// 第一下点屏幕时声音还没醒，这时候该响的先记在 held 里，醒了马上补上；等太久的就算了
+let bus=null,busOf=null,held=[],touchT=-1e9;
+function ready(again){if(!soundOn)return false;if(ac&&ac.state==='running')return true;if(performance.now()-touchT<700&&held.length<90)held.push([performance.now(),again]);return false}
+function fxOut(){if(!bus||busOf!==ac){busOf=ac;bus=ac.createGain();bus.connect(ac.destination)}return bus}
+function fxCut(){held=[];if(!bus)return;const b=bus,t=busOf.currentTime;bus=null;try{b.gain.setValueAtTime(1,t);b.gain.linearRampToValueAtTime(0,t+.03)}catch(e){}setTimeout(()=>{try{b.disconnect()}catch(e){}},120)}
 function tone(f,d,o){
-  if(!soundOn||!ac||ac.state!=='running')return;o=o||{};
+  if(!ready(()=>tone(f,d,o)))return;o=o||{};
   try{const t=ac.currentTime+(o.at||0),a=ac.createOscillator(),v=ac.createGain();
     a.type=o.type||'triangle';a.frequency.setValueAtTime(f,t);if(o.to)a.frequency.exponentialRampToValueAtTime(o.to,t+d);
     v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(o.vol||.16,t+.012);v.gain.exponentialRampToValueAtTime(.0001,t+d);
-    a.connect(v);v.connect(ac.destination);a.start(t);a.stop(t+d+.03)}catch(e){}
+    a.connect(v);v.connect(fxOut());a.start(t);a.stop(t+d+.03)}catch(e){}
 }
+// 沙沙声：水声、纸声、风声都是它。q 越大越像一个音，to 是滑到哪
+let nzB=null;
+function hiss(d,o){
+  if(!ready(()=>hiss(d,o)))return;o=o||{};
+  try{if(!nzB){nzB=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const b=nzB.getChannelData(0);for(let i=0;i<b.length;i++)b[i]=Math.random()*2-1}
+    const t=ac.currentTime+(o.at||0),s=ac.createBufferSource(),q=ac.createBiquadFilter(),v=ac.createGain(),up=Math.min(o.up||.006,d*.6),keep=o.keep||0;
+    s.buffer=nzB;s.loop=true;q.type=o.type||'bandpass';q.Q.value=o.q||.8;q.frequency.setValueAtTime(o.f||2000,t);if(o.to)q.frequency.exponentialRampToValueAtTime(o.to,t+d);
+    v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(o.vol||.1,t+up);if(keep)v.gain.setValueAtTime(o.vol||.1,t+Math.max(up,d*keep));v.gain.exponentialRampToValueAtTime(.0001,t+d);
+    s.connect(q);q.connect(v);v.connect(fxOut());s.start(t,Math.random()*.9);s.stop(t+d+.03);
+    return{bus,cut(){try{const n=ac.currentTime;v.gain.cancelScheduledValues(n);v.gain.setTargetAtTime(0,n,.015);s.stop(n+.1)}catch(e){}}}}catch(e){}
+}
+function patter(n,d,f){for(let i=0;i<n;i++)f((i+Math.random()*.8)/n*d,i)} // 噼里啪啦：n 下撒在 d 秒里
 const NOTE=[523,587,659,784,880,1047,1175,1319,1568,1760];
-const sfx={tap(){tone(620,.07,{vol:.08})},no(){tone(190,.16,{to:130,vol:.14})},win(){[0,2,3,5].forEach((n,i)=>tone(NOTE[n],.28,{at:i*.1,vol:.15}))},lose(){[392,330,262].forEach((f,i)=>tone(f,.3,{at:i*.15,vol:.13}))},
+const sfx={tap(){tone(620,.07,{vol:.08})},no(){tone(190,.16,{to:130,vol:.14})},win(){Band.dip(1.3);[0,2,3,5].forEach((n,i)=>tone(NOTE[n],.28,{at:i*.1,vol:.15}))},lose(){Band.dip(1.1);[392,330,262].forEach((f,i)=>tone(f,.3,{at:i*.15,vol:.13}))},
   undo(){tone(700,.07,{vol:.09});tone(470,.1,{at:.07,vol:.09})},hint(){tone(784,.14,{vol:.1});tone(1175,.24,{at:.09,vol:.1})},
-  mix(){for(let i=0;i<7;i++)tone(i%2?520+i*50:380+i*50,.05,{at:i*.055,type:'square',vol:.035});tone(900,.16,{at:.4,vol:.09})},
+  mix(){for(let i=calm?7:0;i<7;i++)tone(i%2?520+i*50:380+i*50,.05,{at:i*.055,type:'square',vol:.035});tone(900,.16,{at:calm?0:.4,vol:.09})},
   out(){tone(420,.16,{to:980,vol:.11});tone(1175,.12,{at:.15,vol:.08})},near(){tone(294,.12,{vol:.1});tone(294,.16,{at:.17,vol:.1})}, // near：槽里只剩一格了
-  oink(at=0){snort(at,.17,125,210);snort(at+.24,.3,190,105)},                                                                       // 猪哼两声
-  gift(){[784,988,1175,1568].forEach((f,i)=>tone(f,.2,{at:i*.07,vol:.13}));snort(.36,.15,150,250)},                            // 补满了
-  jeer(){[392,330,440,392,330].forEach((f,i)=>tone(f,i===2?.3:.2,{at:[0,.22,.44,.8,1.02][i],type:'square',vol:.09}))}};       // 「略略略」那个调子
+  oink(at=0){Band.dip(at+.7);snort(at,.17,125,210);snort(at+.24,.3,190,105)},                                                                       // 猪哼两声
+  gift(){Band.dip(.8);[784,988,1175,1568].forEach((f,i)=>tone(f,.2,{at:i*.07,vol:.13}));snort(.36,.15,150,250)},                            // 补满了
+  jeer(){Band.dip(1.6);[392,330,440,392,330].forEach((f,i)=>tone(f,i===2?.3:.2,{at:[0,.22,.44,.8,1.02][i],type:'square',vol:.09}))},       // 「略略略」那个调子
+  slide(){hiss(.2,{f:500,to:1500,vol:.15,up:.08})},                                                                                // 弹窗滑上来
+  cheer(){hiss(.09,{f:1400,vol:.2,q:.6});patter(9,.7,t=>tone(1568*Math.pow(2,Math.floor(Math.random()*8)/12),.09,{at:.06+t,vol:.03,type:'sine'}))}, // 彩纸「啪」地散开
+  clack(at,v,k){k=k||1;hiss(.035,{at,f:2600*k,q:1.2,vol:.3*v});tone(1450*k,.045,{at,type:'sine',vol:.13*v});tone(620*k,.06,{at,vol:.09*v})}};     // 硬东西碰一下
 function snort(at,d,f,to){ // 猪叫：锯齿波一抖一抖，再过一道鼻音
-  if(!soundOn||!ac||ac.state!=='running')return;
+  if(!ready(()=>snort(at,d,f,to)))return;
   try{const t=ac.currentTime+at,o=ac.createOscillator(),m=ac.createOscillator(),md=ac.createGain(),am=ac.createGain(),q=ac.createBiquadFilter(),v=ac.createGain();
     o.type='sawtooth';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+d);m.type='triangle';m.frequency.value=36;md.gain.value=.5;am.gain.value=.5;
     q.type='bandpass';q.Q.value=1.6;q.frequency.setValueAtTime(620,t);q.frequency.exponentialRampToValueAtTime(to>f?1300:480,t+d);
     v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(.42,t+.03);v.gain.exponentialRampToValueAtTime(.0001,t+d);
-    m.connect(md);md.connect(am.gain);o.connect(am);am.connect(q);q.connect(v);v.connect(ac.destination);o.start(t);m.start(t);o.stop(t+d+.03);m.stop(t+d+.03)}catch(e){}
+    m.connect(md);md.connect(am.gain);o.connect(am);am.connect(q);q.connect(v);v.connect(fxOut());o.start(t);m.start(t);o.stop(t+d+.03);m.stop(t+d+.03)}catch(e){}
 }
 // 震动：安卓用 vibrate；苹果没有这个接口，只有手指真的点到开关控件才会轻轻一下，
 // 所以画面上盖了一层透明的开关（pad），不该震的那次在 touchend 里拦掉
 let buzzOn=store.get('buzz')!==false,tick=false;
 function buzz(ms){if(!buzzOn)return;tick=true;try{if(navigator.vibrate)navigator.vibrate(ms||8)}catch(e){}}
-const SET_ROWS=[{t:'声音',get:()=>soundOn,set:v=>setSound(v)},{t:'震动',get:()=>buzzOn,set:v=>{buzzOn=v;store.set('buzz',v);if(v)buzz(15)}}];
-function setSound(v){soundOn=v;store.set('sound',v);if(v){unlock();setTimeout(sfx.tap,60)}}
+const SET_ROWS=[{t:'音效',get:()=>soundOn,set:v=>setSound(v)},{t:'音乐',get:()=>musicOn,set:v=>setMusic(v)},{t:'震动',get:()=>buzzOn,set:v=>{buzzOn=v;store.set('buzz',v);if(v)buzz(15)}}];
+function setMusic(v){musicOn=v;store.set('music',v);if(v)unlock();music()}
+function setSound(v){soundOn=v;if(!v)fxCut();store.set('sound',v);store.set('music',musicOn);if(v){unlock();setTimeout(sfx.tap,60)}}
 
 function say(t){if(live&&live.textContent!==t)live.textContent=t}
 function poke(ms){due=Math.max(due,ms||400)} // 从下一帧起算：手机卡住、帧来晚了，也至少画一次
@@ -107,14 +130,15 @@ function head(title,sub,badge){
 
 // 弹窗
 let dlg=null,dlgAt=0;
-function open(d){dlg=d;dlgAt=now;press=null;hits=[];stale=true;poke(500);say([d.title].concat(d.body||[]).join('。'))}
-function shut(){dlg=null;press=null;hits=[];stale=true;poke(500)}
+function open(d){dlg=d;dlgAt=now;press=null;hits=[];stale=true;poke(500);Band.low(true);sfx.slide();say([d.title].concat(d.body||[]).join('。'))}
+function shut(){Band.low(false);dlg=null;press=null;hits=[];stale=true;poke(500)}
 function drawDlg(){
   const d=dlg,w=Math.min(W-32,360),iw=w-40,k=calm?1:ease((now-dlgAt)/240);
-  const lines=[];(d.body||[]).forEach((p,i)=>{wrap(p,16,iw,false).forEach(l=>lines.push(l));if(i<d.body.length-1)lines.push(null)});
-  let lh=0;lines.forEach(l=>lh+=l===null?8:25);
-  const rows=d.rows||[],btns=d.btns||[],rh=rows.length*56,bh=btns.length*58;
-  let ph=d.pic?(d.picH||120):0;const base=24+38+(lh?8+lh:0)+(rh?8+rh:0)+10+bh+14,room=H-ST-SB-24;
+  const rows=d.rows||[],btns=d.btns||[],bh=btns.length*58,room=H-ST-SB-24;
+  // 特别矮的屏幕：设置里的说明先缩小，还放不下就不写了，按钮不能跑到屏幕外面
+  let lines,lh,fs=16,lg=25;const lay=()=>{lines=[];lh=0;if(fs)(d.body||[]).forEach((p,i)=>{wrap(p,fs,iw,false).forEach(l=>lines.push(l));if(i<d.body.length-1)lines.push(null)});lines.forEach(l=>lh+=l===null?8:lg);return 24+38+(lh?8+lh:0)+10+bh+14};
+  let rest=lay();if(rows.length)for(const[a,b]of[[13,20],[0,0]]){if(rest+8+rows.length*40<=room)break;fs=a;lg=b;rest=lay()}
+  let ph=d.pic?(d.picH||120):0;const RH=rows.length?clamp((room-rest-8-ph)/rows.length,40,56):0,rh=rows.length*RH,base=rest+(rh?8+rh:0); // 开关多了，矮屏上每行压扁一点，最矮 40
   let ps=1;if(base+ph>room){ps=Math.max(0,(room-base)/ph);if(ps<.35)ps=0;ph*=ps}
   const h=base+ph,x=(W-w)/2,y=ST+(H-ST-SB-h)/2+(1-k)*30;
   hits=[];g.globalAlpha=k*.55;g.fillStyle='#1d2f33';g.fillRect(0,0,W,H);g.globalAlpha=k;
@@ -122,10 +146,10 @@ function drawDlg(){
   let yy=y+24;
   if(ph){g.save();g.translate(W/2,yy+ph/2);g.scale(ps,ps);d.pic();g.restore();yy+=ph}
   text(d.title,W/2,yy+19,25,INK,{max:iw});yy+=38;
-  if(lh){yy+=8;lines.forEach(l=>{if(l===null){yy+=8;return}text(l,W/2,yy+12,16,SOFT,{bold:false});yy+=25})}
-  if(rh){yy+=8;rows.forEach((r,i)=>{const on=r.get();hot('row'+i,x+12,yy,w-24,56,()=>{r.set(!on);sfx.tap();poke()});
-    text(r.t,x+20,yy+(r.sub?19:28),17,INK,{align:'left',max:iw-70});if(r.sub)text(r.sub,x+20,yy+39,13,SOFT,{align:'left',bold:false,max:iw-70});
-    box(x+w-20-52,yy+13,52,30,15,on?GREEN:'#cbbda8');dot(x+w-20-52+(on?37:15),yy+28,11.5,'#fff');yy+=56})}
+  if(lh){yy+=8;lines.forEach(l=>{if(l===null){yy+=8;return}text(l,W/2,yy+lg/2,fs,SOFT,{bold:false});yy+=lg})}
+  if(rh){yy+=8;rows.forEach((r,i)=>{const on=r.get();hot('row'+i,x+12,yy,w-24,RH,()=>{r.set(!on);sfx.tap();poke()});
+    text(r.t,x+20,yy+RH/2-(r.sub?9:0),17,INK,{align:'left',max:iw-70});if(r.sub)text(r.sub,x+20,yy+RH/2+11,13,SOFT,{align:'left',bold:false,max:iw-70});
+    box(x+w-20-52,yy+RH/2-15,52,30,15,on?GREEN:'#cbbda8');dot(x+w-20-52+(on?37:15),yy+RH/2,11.5,'#fff');yy+=RH})}
   yy+=10;btns.forEach((b,i)=>{bigBtn('dlg'+i,x+20,yy,iw,b.t,b.alt,()=>{(b.snd||sfx.tap)();if(!b.stay)shut();b.fn&&b.fn()});yy+=58});
   g.globalAlpha=1;
 }
@@ -150,7 +174,7 @@ function pig(rude){
 
 // 飘字和纸屑
 let bits=[];
-function confetti(n){if(calm)return;const cs=['#e2483d','#f9cc45','#3f9465','#5b8fd6','#f08bb0'];for(let i=0;i<n;i++)bits.push({x:W/2+(Math.random()-.5)*CW*.7,y:H*.32,vx:(Math.random()-.5)*340,vy:-160-Math.random()*320,a:Math.random()*6,w:6+Math.random()*6,c:cs[i%5],t:0,life:1.7});poke(1900)}
+function confetti(n){if(calm)return;sfx.cheer();const cs=['#e2483d','#f9cc45','#3f9465','#5b8fd6','#f08bb0'];for(let i=0;i<n;i++)bits.push({x:W/2+(Math.random()-.5)*CW*.7,y:H*.32,vx:(Math.random()-.5)*340,vy:-160-Math.random()*320,a:Math.random()*6,w:6+Math.random()*6,c:cs[i%5],t:0,life:1.7});poke(1900)}
 function floater(s,x,y,size,c){g.font=font(size);const w=g.measureText(s).width/2+8;x=clamp(x,X0+w,X0+CW-w);bits.push({s,x,y,size,c,t:0,life:.9});poke(1000)}
 function drawBits(dt){
   bits=bits.filter(b=>(b.t+=dt)<b.life);
@@ -171,7 +195,7 @@ function size(){
 function at(e){const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]}
 let pid=null;
 pad.addEventListener('pointerdown',e=>{
-  if(stale){poke();return}if(pid!==null&&pid!==e.pointerId)return;pid=e.pointerId;tick=false;poke();
+  if(stale){poke();return}if(pid!==null&&pid!==e.pointerId)return;pid=e.pointerId;tick=false;touchT=performance.now();unlock();poke(); // 苹果要等抬手才肯出声，抬手时会再试一次
   const[x,y]=at(e);press=null;
   for(let i=hits.length-1;i>=0;i--){const b=hits[i];if(x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h){press={id:b.id,on:true};return}}
   if(!dlg&&game.down)game.down(x,y);
@@ -182,7 +206,7 @@ window.addEventListener('pointermove',e=>{
   else if(!dlg&&game.move)game.move(x,y);
 });
 function lift(e,cancel){
-  if(e.pointerId!==pid)return;pid=null;unlock();poke();
+  if(e.pointerId!==pid)return;pid=null;touchT=performance.now();unlock();poke();
   if(press){const p=press,b=hits.find(b=>b.id===p.id);press=null;if(b&&p.on&&!cancel){buzz(8);b.fn()}}
   else if(!dlg&&game.up){const[x,y]=at(e);game.up(x,y,cancel)}
 }
@@ -195,7 +219,7 @@ pad.addEventListener('touchend',e=>{if(!(tick&&buzzOn)&&e.cancelable)e.preventDe
 for(const t of['gesturestart','gesturechange','contextmenu'])document.addEventListener(t,e=>e.preventDefault());
 window.addEventListener('resize',size);window.addEventListener('orientationchange',()=>setTimeout(size,250));
 window.addEventListener('pageshow',()=>{last=0;size()});
-document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden)game.save&&game.save();else size()});
+document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden){game.save&&game.save();fxCut();Band.sync(ac,false);try{if(ac&&ac.state==='running')ac.suspend().catch(()=>{})}catch(e){}}else{size();if(ac)unlock()}}); // 切到后台就全静音，回来接着放
 
 let last=0;
 function frame(t){
@@ -205,4 +229,4 @@ function frame(t){
   g.setTransform(DPR,0,0,DPR,0,0);hits=[];stale=false;g.globalAlpha=1;
   game.step(dlg?0:dt);game.draw(dt);drawBits(dt);if(dlg)drawDlg();
 }
-function begin(){now=performance.now();size();requestAnimationFrame(frame)}
+function begin(){Band.load(SONG);now=performance.now();size();requestAnimationFrame(frame)}

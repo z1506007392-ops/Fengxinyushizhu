@@ -74,6 +74,7 @@ function merge(){
     crack(x,y,k<=LAST?KIND[k].r:a.R);
     if(combo>1)floater('连'+combo,ox+x*sc,oy+(y-KIND[a.k].r)*sc,20,RED);
     tone(NOTE[Math.min(k+combo-2,9)]||523,.16,{vol:.15});tone((NOTE[Math.min(k+combo-2,9)]||523)*1.5,.12,{at:.05,vol:.07});
+    tone(260-k*14,.13,{type:'sine',to:620-k*40,vol:.13});if(k>5)tone(190,.3,{at:.03,type:'sine',to:85,vol:.2}); // 「啵」，大个的再沉一下
     buzz(combo>1?25:14);
     return merge();
   }
@@ -81,7 +82,13 @@ function merge(){
 function crack(x,y,r){ // 旁边有点心变大，焦饼就碎掉
   const near=S.b.filter(b=>b.k===BURNT&&Math.hypot(b.x-x,b.y-y)<b.r+r+9);if(!near.length)return;
   S.b=S.b.filter(b=>!near.includes(b));near.forEach(b=>{for(let i=0;i<7&&!calm;i++)bits.push({x:ox+b.x*sc,y:oy+b.y*sc,vx:(Math.random()-.5)*220,vy:-60-Math.random()*160,a:Math.random()*6,w:5+Math.random()*5,c:i%2?'#5b4238':'#7a5a49',t:0,life:.7})});
-  tone(150,.12,{type:'square',vol:.05,to:80});
+  patter(5,.16,t=>hiss(.035,{at:t,f:1500+Math.random()*2200,q:1.5,vol:.17}));tone(150,.12,{type:'square',vol:.05,to:80}); // 嘎嘣脆
+}
+// 落地「噗」一声：只看这一步前后的速度，不碰物理。越大的越低沉，摔得越快越响
+let beep=0,thudT=0;
+function land(b){
+  const d=b.v0-b.vy;if(d<190||b.vy>b.v0*.55||now<thudT||now<(b.quiet||0))return;thudT=now+45;b.quiet=now+170;
+  const v=clamp(d/900,.2,1),f=400-2.7*b.R;tone(f,.1,{type:'sine',to:f*.55,vol:.24*v});hiss(.05,{f:b.k===BURNT?2400:700,vol:.12*v});
 }
 function made(k){
   if(k>topMade){topMade=k;store.set('snack.top',k)}
@@ -118,7 +125,8 @@ const game={
   up(x,y,cancel){if(!aiming)return;aiming=false;if(cancel||cool>0||S.over||leftN()<=0)return;setAim(x);drop()},
   step(dt){
     if(!dt)return;cool=Math.max(0,cool-dt);comboT-=dt;if(comboT<=0)combo=0;quake=Math.max(0,quake-dt);
-    acc+=dt;let n=0;while(acc>=1/60&&n<3){phys(1/60);merge();acc-=1/60;n++}if(n===3)acc=0;
+    acc+=dt;let n=0;while(acc>=1/60&&n<3){for(const b of S.b)b.v0=b.vy;phys(1/60);for(const b of S.b)land(b);merge();acc-=1/60;n++}if(n===3)acc=0;
+    if(danger){const p=Math.floor((now/90-Math.PI/2)/TAU);if(p!==beep){beep=p;tone(740,.07,{type:'square',vol:.045})}} // 虚线闪一下，响一下
     if(!S.over){endCheck(dt);saveT-=dt;if(saveT<=0){saveT=1;if(!S.over)save()}}
   },
   draw
@@ -130,11 +138,11 @@ function drop(){
   setAim(ox+aim*sc);say(KIND[k].n+'放下，下一个'+KIND[curK()].n);
 }
 function near(x,y){x=(x-ox)/sc;y=(y-oy)/sc;let m=null,md=14;for(const b of S.b){const d=Math.hypot(b.x-x,b.y-y)-b.r;if(d<md){md=d;m=b}}return m}
-function take(p){buzz(12);S.b.splice(S.b.indexOf(p),1);S.pick--;picking=false;floater('夹走',ox+p.x*sc,oy+p.y*sc,18,INK);tone(880,.12,{to:1300,vol:.12});S.b.forEach(b=>b.age=Math.min(b.age,.4));save();poke(900)}
-function doShake(){if(!S.b.length||S.over){sfx.no();return}if(!S.shake){ask('摇一摇用完了','再给 1 次',()=>{S.shake=1;doShake()});return}S.shake--;quake=.45;for(const b of S.b){b.vx+=(Math.random()-.5)*620;b.vy-=230+Math.random()*330;b.age=Math.min(b.age,.3);b.high=0}tone(120,.3,{type:'sawtooth',vol:.07,to:70});save()}
-function doPick(){if(picking){picking=false;sfx.tap();return}if(!S.b.length||S.over){sfx.no();return}if(!S.pick){ask('夹子用完了','再给夹 1 次',()=>{S.pick=1;doPick()});return}picking=true;sfx.hint()}
+function take(p){buzz(12);S.b.splice(S.b.indexOf(p),1);S.pick--;picking=false;floater('夹走',ox+p.x*sc,oy+p.y*sc,18,INK);sfx.clack(0,.5,1.3);tone(880,.12,{at:.05,to:1300,vol:.12});S.b.forEach(b=>b.age=Math.min(b.age,.4));save();poke(900)}
+function doShake(){if(!S.b.length||S.over){sfx.no();return}if(!S.shake){ask('摇一摇用完了','再给 1 次',()=>{S.shake=1;doShake()});return}S.shake--;quake=.45;for(const b of S.b){b.vx+=(Math.random()-.5)*620;b.vy-=230+Math.random()*330;b.age=Math.min(b.age,.3);b.high=0}tone(120,.3,{type:'sawtooth',vol:.07,to:70});patter(9,.42,t=>sfx.clack(t,.42*(1-t),.55));save()}
+function doPick(){if(picking){picking=false;sfx.tap();return}if(!S.b.length||S.over){sfx.no();return}if(!S.pick){ask('夹子用完了','再给夹 1 次',()=>{S.pick=1;doPick()});return}picking=true;sfx.clack(0,.5,1.2);sfx.clack(.11,.6,1.35)}
 function openMenu(){
-  sfx.tap();open({title:'点心滚滚',body:['左右滑动对准，松手放下。两个一样的碰到一起，就变成大一号的。做出这关要的点心就过关，堆过虚线太久，或者放完了，就停下来问你一句话。'],
+  fxCut();sfx.tap();open({title:'点心滚滚',body:['左右滑动对准，松手放下。两个一样的碰到一起，就变成大一号的。做出这关要的点心就过关，堆过虚线太久，或者放完了，就停下来问你一句话。'],
     picH:112,pic(){for(let i=0;i<=LAST;i++){const x=-120+(i%5)*60,y=i<5?-28:30;g.save();g.translate(x,y);art(i,i===P.goal?25:20);g.restore()}},
     rows:SET_ROWS,btns:S.over?[{t:'这关重来',fn:()=>start(S.lv)}]:[{t:'接着玩'},{t:'这关重来',alt:true,fn:()=>start(S.lv)}].concat(S.lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>start(1)}]:topLv>1?[{t:'去第 '+topLv+' 关',alt:true,fn:()=>start(topLv)}]:[])});
 }

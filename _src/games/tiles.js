@@ -78,7 +78,7 @@ function solve(T,on0,tray0,limit){
 let lv=1,T=[],on=[],tray=[],past=[],undos=5,hints=3,mixes=1,over=false,done=false,glow=[],fly=[],puffs=[],bump=null,streak=0,maxLv=store.get('tiles.top')||1,enter=-9999,spin=-9999;
 const isFree=i=>loose(T,on,i),leftN=()=>on.filter(Boolean).length+tray.length;
 function fresh(){fly=[];puffs=[];glow=[];bump=null}
-function begin1(n){lv=n;T=make(n).T;on=T.map(()=>true);tray=[];past=[];undos=5;hints=3;mixes=1;streak=0;over=done=false;fresh();if(W)layout();enter=now;poke(1200);save()}
+function begin1(n){lv=n;T=make(n).T;on=T.map(()=>true);tray=[];past=[];undos=5;hints=3;mixes=1;streak=0;over=done=false;fresh();if(W)layout();enter=now;if(!calm)patter(15,.6,t=>sfx.clack(t,.2+Math.random()*.12,.8+Math.random()*.5));poke(1200);save()}
 function save(){if(done){store.set('tiles.now',null);return}store.set('tiles.now',{v:1,lv,ks:T.map(t=>t.k),on:on.map(Number),tray,past,undos,hints,mixes,over})}
 function load(){
   const d=store.get('tiles.now');
@@ -92,8 +92,8 @@ function load(){
 function choose(i){
   if(over||done)return;const p=tilePos(T[i]),k=T[i].k;on[i]=false;glow=glow.includes(i)?glow.filter(g=>g!==i):[];
   const at=tray.findIndex(q=>T[q].k===k);buzz(at<0?8:25);
-  if(at<0){past.push([i,-1,tray.length]);tray.push(i);fly.push({i,slot:tray.length-1,x:p.x,y:p.y,s:p.s,t:0,d:.2});streak=0;tone(560,.08,{vol:.1});if(tray.length===SLOT-1)sfx.near();say(NAMES[k]+'，槽里 '+tray.length+' 张')}
-  else{const j=tray[at];past.push([i,j,at]);tray.splice(at,1);fly=fly.filter(f=>f.i!==j);puffs.push({i,j,slot:at,x:p.x,y:p.y,s:p.s,t:0});const n=Math.min(streak++,6);tone(NOTE[n],.14,{at:.16,vol:.13});tone(NOTE[n+2],.2,{at:.24,vol:.13});say('一对'+NAMES[k]+'，收走了')}
+  if(at<0){past.push([i,-1,tray.length]);tray.push(i);fly.push({i,slot:tray.length-1,x:p.x,y:p.y,s:p.s,t:0,d:.2});streak=0;tone(560,.08,{vol:.07});if(tray.length===SLOT-1)sfx.near();say(NAMES[k]+'，槽里 '+tray.length+' 张')}
+  else{const j=tray[at];past.push([i,j,at]);tray.splice(at,1);fly=fly.filter(f=>f.i!==j);puffs.push({i,j,slot:at,x:p.x,y:p.y,s:p.s,t:0,n:Math.min(streak++,6)});say('一对'+NAMES[k]+'，收走了')}
   if(!leftN()){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('tiles.top',maxLv)}setTimeout(()=>{if(done){confetti(80);sfx.win()}},420);setTimeout(winDlg,1100)}
   else if(tray.length>=SLOT){over=true;setTimeout(()=>{if(over&&!dlg){sfx.lose();loseDlg()}},450)}
   save();poke(900);
@@ -110,14 +110,14 @@ function hint(){
 }
 function reshuffle(){ // 槽里的牌放回原处，桌上的全部重新发，发完还是一定能过
   if(done){sfx.no();return}if(!mixes){ask('洗牌用完了','再给 1 次洗牌',()=>{mixes=1;reshuffle()});return}tray.forEach(i=>on[i]=true);tray=[];const r=rng(Math.floor(Math.random()*1e9)),seq=order(T,on,r),f=faces(plan(lv).kinds,r),ks=deal(seq.length,plan(lv).kinds,r);
-  seq.forEach((i,q)=>T[i].k=f[ks[q]]);mixes--;over=false;past=[];streak=0;fresh();spin=now;sfx.mix();save();poke(700)}
+  seq.forEach((i,q)=>T[i].k=f[ks[q]]);mixes--;over=false;past=[];streak=0;fresh();spin=now;sfx.mix();if(!calm)patter(22,.58,t=>sfx.clack(t,.16+Math.random()*.16,.7+Math.random()*.6));save();poke(700)}
 function winDlg(){if(!done)return;const n=lv;open({title:'第 '+n+' 关，收干净了',body:[],picH:96,pic:()=>{[9,38,32].forEach((k,i)=>{g.save();g.translate((i-1)*68,0);g.rotate((i-1)*.12);box(-30.5,-37.5,61,60*RATIO,10,EDGE);tile(k,-29,-36,58,true);g.restore()})},btns:[{t:'下一关',fn:()=>begin1(n+1)}]})}
 function loseDlg(){
   const b=[];if(past.length)b.push({t:'撤回一步',fn:undo});b.push({t:'放回去，重新洗牌',alt:b.length>0,fn:reshuffle});
   b.push({t:'这关重来',alt:b.length>0,fn:()=>begin1(lv)});open({title:'槽放满了',body:['还剩 '+leftN()+' 张没收。这关一定能过，换个顺序试试。'],btns:b});
 }
 function openMenu(){
-  sfx.tap();open({title:'麻将对对收',body:['点一张牌放进上面的槽，凑成一样的两张就收走，全部收完过关。上面压着牌，或者左右都贴着牌，就点不动。槽里放满 4 张就输了。'],
+  fxCut();sfx.tap();open({title:'麻将对对收',body:['点一张牌放进上面的槽，凑成一样的两张就收走，全部收完过关。上面压着牌，或者左右都贴着牌，就点不动。槽里放满 4 张就输了。'],
     rows:SET_ROWS,btns:[{t:'接着玩',fn:()=>game.back()},{t:'这关重来',alt:true,fn:()=>begin1(lv)}].concat(lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
@@ -128,7 +128,9 @@ const game={
     if(m<0)return;if(isFree(m)){choose(m);return}
     const up=pressed(T,on,m),p=tilePos(T[m]);buzz(20);bump={i:m,t:now};sfx.no();poke(300);if(!bits.some(b=>b.s))floater(up?'上面压着牌':'左右都贴住了',p.x+p.s/2,p.y,15,INK);
   },
-  step(dt){fly=fly.filter(f=>(f.t+=dt)<f.d);puffs=puffs.filter(p=>(p.t+=dt)<.5);if(dt&&(fly.length||puffs.length))poke(100)},
+  step(dt){fly=fly.filter(f=>(f.t+=dt)<f.d||(sfx.clack(0,.7),false)); // 落进槽里
+    puffs=puffs.filter(p=>{p.t+=dt;if(!p.rang&&p.t>=.17){p.rang=true;sfx.clack(0,.95,1.08);tone(NOTE[p.n],.14,{vol:.13});tone(NOTE[p.n+2],.2,{at:.07,vol:.13})}return p.t<.5}); // 两张碰上，越连越高
+    if(dt&&(fly.length||puffs.length))poke(100)},
   draw
 };
 

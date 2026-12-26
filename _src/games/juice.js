@@ -49,26 +49,36 @@ function load(){
     lv=d.lv|0;B=d.B;known=d.known;past=Array.isArray(d.past)?d.past:[];hints=d.hints|0;extra=d.extra|0;reset();return true}}catch(e){}
   return false;
 }
+const chink=(at,v,k)=>{tone(2093*(k||1),.16,{at,type:'sine',vol:.055*v});tone(3322*(k||1),.09,{at,type:'sine',vol:.03*v})}; // 玻璃「叮」
 function seeTop(i){const b=B[i];if(b.length){const c=topOf(b);known[i].length=b.length;known[i][b.length-1]=true}}
 function tap(i){
   if(done)return;if(anim){if(queue.length<2)queue.push(i);return}
   glow=null;
-  if(sel<0){if(B[i].length&&!full(B[i])){sel=i;tone(540,.07,{vol:.09});say('拿起第'+(i+1)+'瓶，最上面是'+COL[topOf(B[i])][1])}else if(B[i].length)sfx.no();return}
-  if(sel===i){sel=-1;tone(430,.07,{vol:.07});return}
+  if(sel<0){if(B[i].length&&!full(B[i])){sel=i;tone(540,.07,{vol:.09});chink(0,.8);say('拿起第'+(i+1)+'瓶，最上面是'+COL[topOf(B[i])][1])}else if(B[i].length)sfx.no();return}
+  if(sel===i){sel=-1;tone(430,.07,{vol:.07});chink(.06,.7,.84);return}
   if(can(B[sel],B[i])){start(sel,i);return}
-  if(B[i].length&&!full(B[i])){sel=i;tone(540,.07,{vol:.09})}else{sfx.no();shakeB=i;shakeT=now}
+  if(B[i].length&&!full(B[i])){sel=i;tone(540,.07,{vol:.09});chink(0,.8)}else{sfx.no();chink(.03,.8,.75);chink(.12,.6,.8);shakeB=i;shakeT=now}
 }
 let shakeB=-1,shakeT=0;
 function start(i,j){
   past.push({B:B.map(b=>b.slice()),known:known.map(k=>k.slice())});
   const from=B[i].slice(),to=B[j].slice(),kf=known[i].slice(),kt=known[j].slice(),n=pour(B,i,j);
   known[i].length=B[i].length;known[j].length=B[j].length;for(let k=to.length;k<B[j].length;k++)known[j][k]=true;
-  anim={i,j,from,to,kf,kt,n,c:topOf(from),t:0,go:.2,flow:.14+.13*n,back:.18};sel=-1;steps++;save();
-  for(let k=0;k<n+1;k++)tone(300+k*60+B[j].length*40,.12,{at:.2+k*.12,type:'sine',vol:.1,to:420+k*70});
+  anim={i,j,from,to,kf,kt,n,c:topOf(from),t:0,go:.2,flow:.14+.13*n,back:.18,w:null,k:0,rang:false,f0:520+to.length*170,f1:760+B[j].length*260};sel=-1;steps++;save();
+}
+// 声音跟着动画的进度走，画面停它也停。水声正好从瓶口歪过去响到倒完；瓶子越满，声音越往上走
+function sing(a,go){
+  if(!go){if(a.w){a.w.cut();a.w=null}return}
+  const d=a.flow+.06,p=(a.t-.18)/d;
+  if(p>=0&&(1-p)*d>.06&&(!a.w||a.w.bus!==bus)&&soundOn&&ac&&ac.state==='running')a.w=hiss(d*(1-p),{f:lerp(a.f0,a.f1,p),to:a.f1,q:1.4,vol:.15,up:.05,keep:.75});
+  for(;a.k<a.n+1&&a.t>=.2+a.k*.12;a.k++)tone(300+a.k*60+B[a.j].length*40,.12,{type:'sine',vol:.1,to:420+a.k*70});
+  if(!a.rang&&a.t>=a.go+a.flow+a.back-.03){a.rang=true;chink(0,.7,.9)}
 }
 function after(){
-  const j=anim.j,i=anim.i;anim=null;seeTop(i);save();
-  if(full(B[j])){buzz(25);const p=pos[j];tone(NOTE[4],.14);tone(NOTE[6],.2,{at:.08});floater(COL[topOf(B[j])][1]+'装好了',p.x+BWD/2,p.y-16,15,INK);capT[j]=now}
+  const j=anim.j,i=anim.i,hid=B[i].length&&!known[i][B[i].length-1];anim=null;seeTop(i);save();
+  if(hid){hiss(.16,{f:900,to:3600,vol:.07,up:.04});tone(1319,.12,{at:.08,type:'sine',vol:.06})} // 下面那层露出来了
+  if(full(B[j])){buzz(25);const p=pos[j];tone(NOTE[4],.14);tone(NOTE[6],.2,{at:.08});tone(260,.08,{at:.24,type:'sine',to:560,vol:.2});hiss(.03,{at:.24,f:1100,vol:.16}); // 塞子「啵」
+    floater(COL[topOf(B[j])][1]+'装好了',p.x+BWD/2,p.y-16,15,INK);capT[j]=now}
   if(won(B)){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('juice.top',maxLv)}store.set('juice.now',null);confetti(70);sfx.win();setTimeout(winDlg,650);return}
   while(queue.length&&!anim&&!done)tap(queue.shift());if(anim)return;
   if(dead(B))stuck();
@@ -84,7 +94,7 @@ function undo(){if(anim||done)return;const p=past.pop();if(!p){sfx.no();return}w
   // 看见过的颜色不再盖回去
   known=p.known;sel=-1;queue=[];glow=null;steps=Math.max(0,steps-1);sfx.undo();save()}
 function addB(){if(anim||done)return;if(B.filter(b=>!b.length).length>5){sfx.no();if(!bits.some(b=>b.s))floater('空瓶够多了，先用掉',X0+CW*.7,toolsY-10,16,INK);return}
-  if(!extra){ask('空瓶加完了','再给一个空瓶',()=>{extra=1;addB()});return}extra=0;B.push([]);known.push([]);lifts.push(0);layout();sfx.out();save()}
+  if(!extra){ask('空瓶加完了','再给一个空瓶',()=>{extra=1;addB()});return}extra=0;B.push([]);known.push([]);lifts.push(0);layout();sfx.out();chink(.16,1);save()}
 function again(){begin1(lv)}
 function hint(){
   if(anim||done)return;if(!hints){ask('提示用完了','再给 3 次提示',()=>{hints=3;hint()});return}
@@ -93,7 +103,7 @@ function hint(){
   open({title:'这样倒下去走不通',body:['前面有一步倒错了，撤回几步再试。这次不扣提示。'],btns:b});
 }
 function openMenu(){
-  sfx.tap();open({title:'果汁分分瓶',body:['先点一瓶，再点另一瓶，把最上面的果汁倒过去。颜色一样，或者那瓶是空的，才能倒。每瓶只剩一种颜色就过关。'],
+  fxCut();sfx.tap();open({title:'果汁分分瓶',body:['先点一瓶，再点另一瓶，把最上面的果汁倒过去。颜色一样，或者那瓶是空的，才能倒。每瓶只剩一种颜色就过关。'],
     rows:SET_ROWS.concat([{t:'颜色加上图案',sub:'有些颜色看着像的话打开',get:()=>marks,set:v=>{marks=v;store.set('juice.mark',v)}}]),
     btns:[{t:'接着玩'},{t:'这关重来',alt:true,fn:again}].concat(maxLv>1&&lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:lv===1&&maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
@@ -101,7 +111,7 @@ const game={
   busy:()=>!dlg&&(!!anim||!!glow),save,back,
   step(dt){
     for(let i=0;i<lifts.length;i++){const t=sel===i?1:0;if(Math.abs(lifts[i]-t)>.01){lifts[i]=lerp(lifts[i],t,Math.min(1,dt*18));if(dt)poke(100)}else lifts[i]=t}
-    if(anim&&dt){anim.t+=dt;if(anim.t>=anim.go+anim.flow+anim.back)after()}
+    if(anim&&!dt)sing(anim,false);if(anim&&dt){anim.t+=dt;sing(anim,true);if(anim.t>=anim.go+anim.flow+anim.back)after()}
   },draw
 };
 
