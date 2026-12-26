@@ -19,15 +19,15 @@ let aim=BW/2,aiming=false,cool=0,combo=0,comboT=0,picking=false,quake=0,acc=0,sa
 const curK=()=>Q[S.drops%Q.length],nextK=()=>Q[(S.drops+1)%Q.length],leftN=()=>P.limit?P.limit+S.more-S.drops:99;
 
 function start(lv){
-  P=plan(lv);Q=bagOf(P,lv);S={lv,b:[],shake:1,pick:1,saved:false,more:0,over:0,drops:0};
+  P=plan(lv);Q=bagOf(P,lv);S={lv,b:[],shake:1,pick:1,more:0,over:0,drops:0};
   const r=rng(P.seed+5);for(let i=0;i<P.burnt;i++)S.b.push(ball(BURNT,30+r()*(BW-60),BH-30-i*22,r()*6,true));
   aim=BW/2;picking=false;cool=0;combo=0;danger=false;calmT=0;merged=0;save();poke(2500);
 }
-function save(){if(!S)return;store.set('snack.now',{v:2,lv:S.lv,shake:S.shake,pick:S.pick,saved:S.saved,more:S.more,over:S.over,drops:S.drops,b:S.b.map(b=>[b.k,Math.round(b.x*10)/10,Math.round(b.y*10)/10,Math.round(b.a*100)/100])})}
+function save(){if(!S)return;store.set('snack.now',{v:2,lv:S.lv,shake:S.shake,pick:S.pick,more:S.more,over:S.over,drops:S.drops,b:S.b.map(b=>[b.k,Math.round(b.x*10)/10,Math.round(b.y*10)/10,Math.round(b.a*100)/100])})}
 function load(){
   const d=store.get('snack.now');
   try{if(d&&d.v===2&&d.lv>0&&Array.isArray(d.b)){
-    P=plan(d.lv|0);Q=bagOf(P,d.lv|0);S={lv:d.lv|0,b:[],shake:d.shake|0,pick:d.pick|0,saved:!!d.saved,more:d.more|0,over:d.over|0,drops:d.drops|0};
+    P=plan(d.lv|0);Q=bagOf(P,d.lv|0);S={lv:d.lv|0,b:[],shake:d.shake|0,pick:d.pick|0,more:d.more|0,over:d.over|0,drops:d.drops|0};
     for(const[k,x,y,a]of d.b)if(KIND[k]&&isFinite(x)&&isFinite(y))S.b.push(ball(k,x,y,a,true));return true}}catch(e){}
   return false;
 }
@@ -98,16 +98,19 @@ function endCheck(dt){
     calmT=S.b.some(b=>Math.abs(b.vx)+Math.abs(b.vy)>12||b.r<b.R)?0:calmT+dt;if(calmT>1.1)lose(2)}else calmT=0;
 }
 let danger=false;
-function lose(why){S.over=why;danger=false;picking=false;save();sfx.lose();showOver()}
+function lose(why){S.over=why;danger=false;picking=false;aiming=false;save();sfx.lose();beg(.7)}
+function beg(late){ // 装满了、放完了：答对就拿走上面一层，或者再给一批
+  const full=S.over===1;ask(full?'蒸笼装满了':'点心放完了',full?'帮你拿走上面一层':'再给 '+P.limit+' 个点心',()=>{S.over=0;calmT=0;if(full){S.b=S.b.filter(b=>b.y-b.r>BH*.34);S.b.forEach(b=>b.high=0)}else S.more+=P.limit;cool=.5;save();poke(2000)},late);
+}
 function showOver(){
-  const full=S.over===1,top=S.b.reduce((m,b)=>b.k<=LAST?Math.max(m,b.k):m,0),btns=[];
-  if(!S.saved)btns.push({t:full?'拿走上面一层，接着玩':'再给 8 个，接着玩',fn(){S.saved=true;S.over=0;calmT=0;if(full){S.b=S.b.filter(b=>b.y-b.r>BH*.34);S.b.forEach(b=>b.high=0)}else S.more+=8;cool=.5;save();poke(2000)}});
-  btns.push({t:'这关重来',alt:btns.length>0,fn:()=>start(S.lv)});
+  const full=S.over===1,top=S.b.reduce((m,b)=>b.k<=LAST?Math.max(m,b.k):m,0);
+  const btns=[{t:full?'拿走上面一层，接着玩':'再要一批，接着玩',fn:()=>beg()},{t:'这关重来',alt:true,fn:()=>start(S.lv)}];
   open({title:full?'蒸笼装满了':'点心放完了',body:['要做出'+KIND[P.goal].n+'，这次做到了'+KIND[top].n+'。'],picH:112,pic:()=>{g.save();g.translate(-52,0);art(top,38);g.restore();g.strokeStyle=SOFT;g.lineWidth=3;g.lineCap=g.lineJoin='round';g.beginPath();g.moveTo(-6,0);g.lineTo(8,0);g.moveTo(3,-5);g.lineTo(8,0);g.lineTo(3,5);g.stroke();g.save();g.translate(58,0);art(P.goal,42);g.restore()},btns});
 }
 
 const game={
-  busy:()=>!dlg&&!!S&&(cool>0||P.limit&&leftN()<=0&&!S.over||combo&&comboT>0||danger||S.b.some(b=>b.r<b.R||b.age<1.2||Math.abs(b.vx)+Math.abs(b.vy)>4)),
+  back(){if(S.over===1||S.over===2)showOver()},
+  busy:()=>!dlg&&!!S&&(cool>0||quake>0||P.limit&&leftN()<=0&&!S.over||combo&&comboT>0||danger||S.b.some(b=>b.r<b.R||b.age<1.2||Math.abs(b.vx)+Math.abs(b.vy)>4)),
   save(){if(S.over<3)save()},
   down(x,y){if(S.over)return;if(picking){const p=near(x,y);if(p){take(p)}else{picking=false;sfx.tap()}return}
     if(y>oy-TOP*sc-20&&y<oy+BH*sc+20){aiming=true;setAim(x)}},
@@ -128,9 +131,10 @@ function drop(){
 }
 function near(x,y){x=(x-ox)/sc;y=(y-oy)/sc;let m=null,md=14;for(const b of S.b){const d=Math.hypot(b.x-x,b.y-y)-b.r;if(d<md){md=d;m=b}}return m}
 function take(p){buzz(12);S.b.splice(S.b.indexOf(p),1);S.pick--;picking=false;floater('夹走',ox+p.x*sc,oy+p.y*sc,18,INK);tone(880,.12,{to:1300,vol:.12});S.b.forEach(b=>b.age=Math.min(b.age,.4));save();poke(900)}
-function doShake(){if(!S.shake||!S.b.length||S.over){sfx.no();return}S.shake--;quake=.45;for(const b of S.b){b.vx+=(Math.random()-.5)*620;b.vy-=230+Math.random()*330;b.age=Math.min(b.age,.3);b.high=0}tone(120,.3,{type:'sawtooth',vol:.07,to:70});save()}
+function doShake(){if(!S.b.length||S.over){sfx.no();return}if(!S.shake){ask('摇一摇用完了','再给 1 次',()=>{S.shake=1;doShake()});return}S.shake--;quake=.45;for(const b of S.b){b.vx+=(Math.random()-.5)*620;b.vy-=230+Math.random()*330;b.age=Math.min(b.age,.3);b.high=0}tone(120,.3,{type:'sawtooth',vol:.07,to:70});save()}
+function doPick(){if(picking){picking=false;sfx.tap();return}if(!S.b.length||S.over){sfx.no();return}if(!S.pick){ask('夹子用完了','再给夹 1 次',()=>{S.pick=1;doPick()});return}picking=true;sfx.hint()}
 function openMenu(){
-  sfx.tap();open({title:'点心滚滚',body:['左右滑动对准，松手放下。两个一样的碰到一起，就变成大一号的。做出这关要的点心就过关，堆过虚线太久或者放完了就输。'],
+  sfx.tap();open({title:'点心滚滚',body:['左右滑动对准，松手放下。两个一样的碰到一起，就变成大一号的。做出这关要的点心就过关，堆过虚线太久，或者放完了，就停下来问你一句话。'],
     picH:112,pic(){for(let i=0;i<=LAST;i++){const x=-120+(i%5)*60,y=i<5?-28:30;g.save();g.translate(x,y);art(i,i===P.goal?25:20);g.restore()}},
     rows:SET_ROWS,btns:S.over?[{t:'这关重来',fn:()=>start(S.lv)}]:[{t:'接着玩'},{t:'这关重来',alt:true,fn:()=>start(S.lv)}].concat(S.lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>start(1)}]:topLv>1?[{t:'去第 '+topLv+' 关',alt:true,fn:()=>start(topLv)}]:[])});
 }
@@ -174,7 +178,7 @@ function draw(){
   if(s){g.font=font(15);const tw=g.measureText(s).width+28,ty=oy+h*.16;box(X0+CW/2-tw/2,ty-17,tw,34,17,INK);text(s,X0+CW/2,ty,15,'#fff')}
   const tw=(CW-24-12)/2;
   tool('shake','shake',X0+12,toolsY,tw,'摇一摇',S.shake,doShake);
-  tool('pick','pick',X0+24+tw,toolsY,tw,picking?'不夹了':'夹走一个',S.pick,()=>{if(!S.pick||!S.b.length||S.over){sfx.no();return}picking=!picking;sfx.tap()},picking);
+  tool('pick','pick',X0+24+tw,toolsY,tw,picking?'不夹了':'夹走一个',S.pick,doPick,picking);
 }
 // 点心先画好存起来，后面直接贴
 function put(k,x,y,a,s){

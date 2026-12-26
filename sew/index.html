@@ -54,7 +54,21 @@ function tone(f,d,o){
     a.connect(v);v.connect(ac.destination);a.start(t);a.stop(t+d+.03)}catch(e){}
 }
 const NOTE=[523,587,659,784,880,1047,1175,1319,1568,1760];
-const sfx={tap(){tone(620,.07,{vol:.08})},no(){tone(190,.16,{to:130,vol:.14})},win(){[0,2,3,5].forEach((n,i)=>tone(NOTE[n],.28,{at:i*.1,vol:.15}))},lose(){[392,330,262].forEach((f,i)=>tone(f,.3,{at:i*.15,vol:.13}))}};
+const sfx={tap(){tone(620,.07,{vol:.08})},no(){tone(190,.16,{to:130,vol:.14})},win(){[0,2,3,5].forEach((n,i)=>tone(NOTE[n],.28,{at:i*.1,vol:.15}))},lose(){[392,330,262].forEach((f,i)=>tone(f,.3,{at:i*.15,vol:.13}))},
+  undo(){tone(700,.07,{vol:.09});tone(470,.1,{at:.07,vol:.09})},hint(){tone(784,.14,{vol:.1});tone(1175,.24,{at:.09,vol:.1})},
+  mix(){for(let i=0;i<7;i++)tone(i%2?520+i*50:380+i*50,.05,{at:i*.055,type:'square',vol:.035});tone(900,.16,{at:.4,vol:.09})},
+  out(){tone(420,.16,{to:980,vol:.11});tone(1175,.12,{at:.15,vol:.08})},near(){tone(294,.12,{vol:.1});tone(294,.16,{at:.17,vol:.1})}, // near：槽里只剩一格了
+  oink(at=0){snort(at,.17,125,210);snort(at+.24,.3,190,105)},                                                                       // 猪哼两声
+  gift(){[784,988,1175,1568].forEach((f,i)=>tone(f,.2,{at:i*.07,vol:.13}));snort(.36,.15,150,250)},                            // 补满了
+  jeer(){[392,330,440,392,330].forEach((f,i)=>tone(f,i===2?.3:.2,{at:[0,.22,.44,.8,1.02][i],type:'square',vol:.09}))}};       // 「略略略」那个调子
+function snort(at,d,f,to){ // 猪叫：锯齿波一抖一抖，再过一道鼻音
+  if(!soundOn||!ac||ac.state!=='running')return;
+  try{const t=ac.currentTime+at,o=ac.createOscillator(),m=ac.createOscillator(),md=ac.createGain(),am=ac.createGain(),q=ac.createBiquadFilter(),v=ac.createGain();
+    o.type='sawtooth';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+d);m.type='triangle';m.frequency.value=36;md.gain.value=.5;am.gain.value=.5;
+    q.type='bandpass';q.Q.value=1.6;q.frequency.setValueAtTime(620,t);q.frequency.exponentialRampToValueAtTime(to>f?1300:480,t+d);
+    v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(.42,t+.03);v.gain.exponentialRampToValueAtTime(.0001,t+d);
+    m.connect(md);md.connect(am.gain);o.connect(am);am.connect(q);q.connect(v);v.connect(ac.destination);o.start(t);m.start(t);o.stop(t+d+.03);m.stop(t+d+.03)}catch(e){}
+}
 // 震动：安卓用 vibrate；苹果没有这个接口，只有手指真的点到开关控件才会轻轻一下，
 // 所以画面上盖了一层透明的开关（pad），不该震的那次在 touchend 里拦掉
 let buzzOn=store.get('buzz')!==false,tick=false;
@@ -97,16 +111,17 @@ const ICON={
 };
 function icon(n,x,y,s,c){g.save();g.translate(x,y);g.scale(s,s);g.strokeStyle=c;g.lineWidth=2.6;g.lineCap=g.lineJoin='round';ICON[n](c);g.restore()}
 
-// 按钮：每一帧边画边登记，点的时候从最上面找
-let hits=[],press=null;
+// 按钮：每一帧边画边登记，点的时候从最上面找。tool 的 n：剩几次；0 画成「+」，点了会问一句再补；-1 是现在用不了；null 不画数字
+// stale：弹窗刚开或刚关、画面还没重画，屏幕上的按钮已经作废，这时候的点一律不算（不然手快连点「是」会给两次）
+let hits=[],press=null,stale=false;
 function hot(id,x,y,w,h,fn){hits.push({id,x,y,w,h,fn});return!!press&&press.id===id&&press.on}
 function round(id,ic,x,y,label,fn){const d=hot(id,x-23,y-23,46,46,fn)?2:0;if(!d)dot(x,y+3,20,EDGE);dot(x,y+d,20,CARD);icon(ic,x,y+d,.95,INK)}
 function tool(id,ic,x,y,w,label,n,fn,on){
-  const h=TH,lo=TH<50?5:0,d=hot(id,x,y,w,h,fn)?3:0,off=n===0;
+  const h=TH,lo=TH<50?5:0,d=hot(id,x,y,w,h,fn)?3:0,off=n===-1;
   g.save();if(off)g.globalAlpha=.6;
   if(!d)box(x,y+4,w,h,18,on?'#256044':EDGE);box(x,y+d,w,h,18,on?GREEN:CARD);
   const c=on?'#fff':INK;icon(ic,x+w/2,y+d+19-lo*.6,lo?.8:.95,c);text(label,x+w/2,y+d+42-lo*1.4,13,c,{max:w-8});g.restore();
-  if(n!=null){const bx=x+w-6,by=y+d+3;dot(bx,by,11,off?SOFT:RED);text(String(n),bx,by,13,'#fff')}
+  if(n!=null&&!off){const bx=x+w-6,by=y+d+3;dot(bx,by,11,n?RED:GREEN);text(n?String(n):'+',bx,by,n?13:17,'#fff')}
 }
 function bigBtn(id,x,y,w,label,alt,fn){const d=hot(id,x,y,w,50,fn)?3:0;if(!alt&&!d)box(x,y+4,w,48,16,'#9c2a23');box(x,y+d,w,48,16,alt?'#e9dcc6':RED);text(label,x+w/2,y+d+24,18,alt?INK:'#fff',{max:w-16})}
 function head(title,sub,badge){
@@ -119,8 +134,8 @@ function head(title,sub,badge){
 
 // 弹窗
 let dlg=null,dlgAt=0;
-function open(d){dlg=d;dlgAt=now;press=null;poke(500);say([d.title].concat(d.body||[]).join('。'))}
-function shut(){dlg=null;press=null;poke(500)}
+function open(d){dlg=d;dlgAt=now;press=null;hits=[];stale=true;poke(500);say([d.title].concat(d.body||[]).join('。'))}
+function shut(){dlg=null;press=null;hits=[];stale=true;poke(500)}
 function drawDlg(){
   const d=dlg,w=Math.min(W-32,360),iw=w-40,k=calm?1:ease((now-dlgAt)/240);
   const lines=[];(d.body||[]).forEach((p,i)=>{wrap(p,16,iw,false).forEach(l=>lines.push(l));if(i<d.body.length-1)lines.push(null)});
@@ -138,8 +153,26 @@ function drawDlg(){
   if(rh){yy+=8;rows.forEach((r,i)=>{const on=r.get();hot('row'+i,x+12,yy,w-24,56,()=>{r.set(!on);sfx.tap();poke()});
     text(r.t,x+20,yy+(r.sub?19:28),17,INK,{align:'left',max:iw-70});if(r.sub)text(r.sub,x+20,yy+39,13,SOFT,{align:'left',bold:false,max:iw-70});
     box(x+w-20-52,yy+13,52,30,15,on?GREEN:'#cbbda8');dot(x+w-20-52+(on?37:15),yy+28,11.5,'#fff');yy+=56})}
-  yy+=10;btns.forEach((b,i)=>{bigBtn('dlg'+i,x+20,yy,iw,b.t,b.alt,()=>{sfx.tap();if(!b.stay)shut();b.fn&&b.fn()});yy+=58});
+  yy+=10;btns.forEach((b,i)=>{bigBtn('dlg'+i,x+20,yy,iw,b.t,b.alt,()=>{(b.snd||sfx.tap)();if(!b.stay)shut();b.fn&&b.fn()});yy+=58});
   g.globalAlpha=1;
+}
+
+// 次数用完了：问一句。答「是」就补满接着玩，答「不是」就挨一句，什么都不给。关掉以后 game.back 负责把输了的弹窗接回来
+const JEER=['那你自己慢慢玩','嘴硬是吧，那没有了','行，那你干瞪眼吧','不说实话，不给','那你可真厉害，自己来'];let nay=0;
+function ask(why,prize,give,late){
+  sfx.oink(late);open({title:'冯芯宇是猪吗？',body:[why+'。答对了，'+prize+'。'],picH:104,pic:()=>pig(false),btns:[
+    {t:'是',snd:sfx.gift,fn(){give();floater('答对了，补上',W/2,H*.4,22,RED)}},
+    {t:'不是',alt:true,snd:sfx.jeer,fn(){open({title:JEER[nay++%JEER.length],body:['答错了，次数不给。'],picH:104,pic:()=>pig(true),btns:[{t:'哼，自己玩就自己玩',fn(){if(game.back)game.back()}},{t:'我改口',alt:true,fn:()=>ask(why,prize,give)}]})}}]});
+}
+function pig(rude){
+  const E=(x,y,a,b,t,c)=>{g.save();g.translate(x,y);g.rotate(t);g.scale(a,b);g.beginPath();g.arc(0,0,1,0,TAU);g.restore();g.fillStyle=c;g.fill()},L=(c,w,f)=>{g.beginPath();f();g.strokeStyle=c;g.lineWidth=w;g.stroke()};
+  g.save();g.translate(0,3);g.lineCap=g.lineJoin='round';if(rude)g.rotate(-.1);
+  for(const s of[-1,1]){E(s*30,-33,11,18,s*.75,'#ee8ba6');E(s*30,-31,6,12,s*.75,'#d96a8a')}
+  E(0,2,47,43,0,'#d9718f');E(0,0,47,42,0,'#f9aec1');for(const s of[-1,1])E(s*33,13,8,5.5,0,'rgba(226,82,112,.45)');
+  if(rude){E(4,34,8,11,.1,'#d63f35');L('#a92c26',1.8,()=>{g.moveTo(4,28);g.lineTo(5,38)})}
+  E(0,14,20,14.5,0,'#d9718f');E(0,12.5,20,14,0,'#ff8fab');for(const s of[-1,1])E(s*7,12.5,3.2,5,0,'#a3405c');
+  if(rude)for(const s of[-1,1])L('#4a2b30',3.6,()=>{g.moveTo(s*24,-14);g.lineTo(s*14,-9);g.lineTo(s*24,-4)});else for(const s of[-1,1]){dot(s*18,-9,5,'#4a2b30');dot(s*18-1.6,-10.8,1.7,'#fff')}
+  g.restore();
 }
 
 // 飘字和纸屑
@@ -165,7 +198,7 @@ function size(){
 function at(e){const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]}
 let pid=null;
 pad.addEventListener('pointerdown',e=>{
-  if(pid!==null&&pid!==e.pointerId)return;pid=e.pointerId;tick=false;poke();
+  if(stale){poke();return}if(pid!==null&&pid!==e.pointerId)return;pid=e.pointerId;tick=false;poke();
   const[x,y]=at(e);press=null;
   for(let i=hits.length-1;i>=0;i--){const b=hits[i];if(x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h){press={id:b.id,on:true};return}}
   if(!dlg&&game.down)game.down(x,y);
@@ -196,7 +229,7 @@ function frame(t){
   requestAnimationFrame(frame);now=t;const dt=last?clamp((t-last)/1000,0,.05):.016;last=t;
   if(due){wakeUntil=Math.max(wakeUntil,t+due);due=0}
   if(t>wakeUntil&&!(game.busy&&game.busy()))return;
-  g.setTransform(DPR,0,0,DPR,0,0);hits=[];g.globalAlpha=1;
+  g.setTransform(DPR,0,0,DPR,0,0);hits=[];stale=false;g.globalAlpha=1;
   game.step(dlg?0:dt);game.draw(dt);drawBits(dt);if(dlg)drawDlg();
 }
 function begin(){now=performance.now();size();requestAnimationFrame(frame)}
@@ -256,20 +289,20 @@ function make(lv){
     seq.forEach((s,i)=>s.k=ks[i]);return{T,seq:seq.map(s=>s.id)}}
 }
 // --- 状态：on 在桌上，side 在旁边，其余已经拿走 ---
-let lv=1,T=[],on=[],tray=[],side=[],past=[],undos=3,outs=1,mixes=1,over=false,done=false,fly=[],puffs=[],maxLv=store.get('sew.top')||1,revived=false,bump=null;
-function begin1(n){lv=n;const m=make(n);T=m.T;on=T.map(()=>true);tray=[];side=[];past=[];undos=3;outs=1;mixes=1;over=done=revived=false;fly=[];puffs=[];layout();enter=now;poke(1200);save()}
+let lv=1,T=[],on=[],tray=[],side=[],past=[],undos=3,outs=1,mixes=1,over=false,done=false,fly=[],puffs=[],maxLv=store.get('sew.top')||1,bump=null;
+function begin1(n){lv=n;const m=make(n);T=m.T;on=T.map(()=>true);tray=[];side=[];past=[];undos=3;outs=1;mixes=1;over=done=false;fly=[];puffs=[];layout();enter=now;poke(1200);save()}
 let enter=-9999;
 const isFree=i=>on[i]&&T[i].up.every(u=>!on[u]);
 const leftN=()=>on.filter(Boolean).length+side.length;
-function save(){if(done){store.set('sew.now',null);return}store.set('sew.now',{v:1,lv,ks:T.map(t=>t.k),on:on.map(Number),tray,side,undos,outs,mixes,over,revived})}
+function save(){if(done){store.set('sew.now',null);return}store.set('sew.now',{v:1,lv,ks:T.map(t=>t.k),on:on.map(Number),tray,side,undos,outs,mixes,over})}
 function load(){
   const d=store.get('sew.now');
   try{if(d&&d.v===1&&d.lv>0){const m=make(d.lv|0);if(!Array.isArray(d.ks)||d.ks.length!==m.T.length||d.on.length!==m.T.length||d.ks.some(k=>!NAMES[k])||!d.tray.concat(d.side).every(i=>m.T[i]))return false;
-    lv=d.lv|0;T=m.T;T.forEach((t,i)=>t.k=d.ks[i]);on=d.on.map(Boolean);tray=d.tray;side=d.side;undos=d.undos|0;outs=d.outs|0;mixes=d.mixes|0;over=!!d.over;revived=!!d.revived;
+    lv=d.lv|0;T=m.T;T.forEach((t,i)=>t.k=d.ks[i]);on=d.on.map(Boolean);tray=d.tray;side=d.side;undos=d.undos|0;outs=d.outs|0;mixes=d.mixes|0;over=!!d.over;
     const c={};T.forEach((t,i)=>{if(on[i]||tray.includes(i)||side.includes(i))c[t.k]=(c[t.k]||0)+1});if(Object.values(c).some(n=>n%3)||!leftN())return false;return true}}catch(e){}
   return false;
 }
-function snap(){past.push({on:on.slice(),tray:tray.slice(),side:side.slice()});if(past.length>3)past.shift()}
+function snap(){past.push({on:on.slice(),tray:tray.slice(),side:side.slice()});if(past.length>150)past.shift()}
 function choose(i,fromSide){
   if(over||done||tray.length>=SLOT)return;const a=fromSide?sidePos(side.indexOf(i)):tilePos(T[i]);
   buzz(8);snap();if(fromSide){side.splice(side.indexOf(i),1);layout()}else on[i]=false;
@@ -279,40 +312,41 @@ function choose(i,fromSide){
   const same=tray.filter(q=>T[q].k===T[i].k);tone(NOTE[same.length-1],.1,{vol:.1});say(NAMES[T[i].k]+'，槽里第'+same.length+'个');
   if(same.length===3){tray=tray.filter(q=>!same.includes(q));puffs.push({ids:same,at,t:0,kept:tray.slice()});buzz(25);[0,2,4].forEach((n,q)=>tone(NOTE[n+1],.16,{at:.2+q*.06,vol:.12}))}
   if(!leftN()&&!tray.length){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('sew.top',maxLv)}setTimeout(()=>{if(done){confetti(80);sfx.win()}},420);setTimeout(winDlg,1100)}
-  else if(tray.length>=SLOT){over=true;setTimeout(()=>{if(over){sfx.lose();loseDlg()}},420)}
+  else if(tray.length>=SLOT){over=true;setTimeout(()=>{if(over&&!dlg){sfx.lose();loseDlg()}},420)}
+  else if(tray.length===SLOT-1&&same.length<3)sfx.near();
   save();poke(900);
 }
 function undo(){
-  if(!undos||!past.length||done){sfx.no();return}const p=past.pop();on=p.on;tray=p.tray;side=p.side;layout();undos--;over=false;fly=[];puffs=[];sfx.tap();save()}
+  if(!past.length||done){sfx.no();return}if(!undos){ask('撤回用完了','再给 3 次撤回',()=>{undos=3;undo()});return}const p=past.pop();on=p.on;tray=p.tray;side=p.side;layout();undos--;over=false;fly=[];puffs=[];sfx.undo();save()}
 function moveOut(){
-  if(!outs||!tray.length||done){sfx.no();return}outs--;over=false;const n=Math.min(3,tray.length),m=tray.splice(0,n);side.push(...m);layout();past=[];fly=[];puffs=[];sfx.tap();save();poke(500)}
+  if(!tray.length||done){sfx.no();return}if(!outs){ask('移出用完了','再给 1 次移出',()=>{outs=1;moveOut()});return}outs--;over=false;const n=Math.min(3,tray.length),m=tray.splice(0,n);side.push(...m);pg=99;layout();past=[];fly=[];puffs=[];sfx.out();save();poke(500)}
 function shuffleOk(){const c={};tray.forEach(i=>c[T[i].k]=(c[T[i].k]||0)+1);const mx=Math.max(0,...Object.values(c));return!tray.length||tray.length+(3-mx)<=SLOT}
 function reshuffle(){
-  if(!mixes||done||!leftN()){sfx.no();return}
+  if(done||!leftN()){sfx.no();return}
   if(!shuffleOk()){sfx.no();hintMsg='槽里太满了，先移出 3 个再洗牌';hintT=now;poke(2400);return}
+  if(!mixes){ask('洗牌用完了','再给 1 次洗牌',()=>{mixes=1;reshuffle()});return}
   const c={};tray.forEach(i=>c[T[i].k]=(c[T[i].k]||0)+1);const rest=T.filter((t,i)=>on[i]).map(t=>({id:t.id,x:t.x,y:t.y,z:t.z,up:t.up.filter(u=>on[u])}));
   const kinds=new Set(T.filter((t,i)=>on[i]||tray.includes(i)||side.includes(i)).map(t=>t.k)),r=rng(Math.floor(Math.random()*1e9));
   for(let t=0;t<200;t++){const seq=order(rest,r).map(s=>s.id);side.forEach(i=>seq.splice(Math.floor(r()*(seq.length+1)),0,i));
     const ks=deal(seq,Math.max(plan(lv).kinds,3),Math.max(plan(lv).L,3),r,c);if(!ks)continue;
-    seq.forEach((i,q)=>T[i].k=ks[q]);mixes--;over=false;past=[];spin=now;poke(700);tone(400,.25,{to:900,vol:.1});save();return}
+    seq.forEach((i,q)=>T[i].k=ks[q]);mixes--;over=false;past=[];spin=now;poke(700);sfx.mix();save();return}
   sfx.no();
 }
 let spin=-9999,hintMsg='',hintT=-9999;
 function winDlg(){if(!done)return;const n=lv;open({title:'第 '+n+' 关，收拾干净了',body:[],picH:84,pic:()=>{[0,5,9].forEach((k,i)=>{g.save();g.translate((i-1)*70,0);g.rotate((i-1)*.12);tile(k,-30,-30,60,true);g.restore()})},btns:[{t:'下一关',fn:()=>begin1(n+1)}]})}
 function loseDlg(){
-  const b=[];if(outs)b.push({t:'移出 3 个，接着玩',fn:moveOut});if(undos&&past.length)b.push({t:'撤回一步',alt:b.length>0,fn:undo});
-  if(!b.length&&!revived)b.push({t:'再给一次移出',fn(){revived=true;outs=1;moveOut()}});
+  const b=[];b.push({t:'移出 3 个，接着玩',fn:moveOut});if(past.length)b.push({t:'撤回一步',alt:b.length>0,fn:undo});
   b.push({t:'这关重来',alt:b.length>0,fn:()=>begin1(lv)});open({title:'槽放满了',body:['还剩 '+leftN()+' 个没收。这关一定能过，换个顺序试试。'],btns:b});
 }
 function openMenu(){
   sfx.tap();open({title:'叠叠针线盒',body:['点没被压住的东西，放进下面的槽。凑齐三个一样的就收走，全部收完过关。槽里放满 7 个就输了。'],
-    rows:SET_ROWS,btns:[{t:'接着玩'},{t:'这关重来',alt:true,fn:()=>begin1(lv)}].concat(lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
+    rows:SET_ROWS,btns:[{t:'接着玩',fn:()=>game.back()},{t:'这关重来',alt:true,fn:()=>begin1(lv)}].concat(lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
-  save,
+  save,back(){if(over)loseDlg()},
   down(x,y){
     if(over||done||now-spin<350||!calm&&now-enter<600)return; // 东西还在往下落、没显出来，先不让点
-    for(let q=side.length-1;q>=0;q--){const p=sidePos(q);if(x>=p.x&&x<=p.x+p.s&&y>=p.y&&y<=p.y+p.s){choose(side[q],true);return}}
+    for(const q of sideOn()){const p=sidePos(q);if(x>=p.x&&x<=p.x+p.s&&y>=p.y&&y<=p.y+p.s){choose(side[q],true);return}}
     let m=-1;for(let i=0;i<T.length;i++)if(on[i]){const p=tilePos(T[i]);if(x>=p.x&&x<=p.x+p.s&&y>=p.y&&y<=p.y+p.s&&(m<0||T[i].z>T[m].z))m=i}
     if(m<0)return;if(isFree(m))choose(m);else{buzz(20);bump={i:m,t:now};sfx.no();poke(300)}
   },
@@ -321,14 +355,18 @@ const game={
 };
 
 // ---- 画面 ----
-let TS=48,bx=0,by=0,toolsY=0,trayY=0,sideY=0,SS=40,tx0=0;
+let TS=48,bx=0,by=0,toolsY=0,trayY=0,sideY=0,sideN=1,sideP=0,pg=0,SS=40,tx0=0;
 function layout(){
-  toolsY=H-SB-(TH<50?7:14)-TH-4;SS=Math.min((CW-24-16)/SLOT,52);trayY=toolsY-(TH<50?12:16)-(SS+12);sideY=trayY-SS*.82-9;const y0=ST+62,room=(side.length?sideY:trayY)-(TH<50?6:12)-y0;
+  toolsY=H-SB-(TH<50?7:14)-TH-4;SS=Math.min((CW-24-16)/SLOT,52);trayY=toolsY-(TH<50?12:16)-(SS+12);{const mx=H-ST-SB<590?2:3;sideN=Math.min(mx,Math.ceil(side.length/8))||1;sideP=side.length>mx*8?mx*8-1:0;pg=sideP?Math.min(pg,Math.ceil(side.length/sideP)-1):0}sideY=trayY-(SS*.82+5)*sideN-4;const y0=ST+62,room=(side.length?sideY:trayY)-(TH<50?6:12)-y0;
   const p=plan(lv);TS=Math.min((CW-20)/7,room/7,62);if(lv===1)TS=Math.min((CW-40)/p.w,room/p.h,64);
   bx=X0+CW/2-p.w*TS/2;by=y0+(room-p.h*TS)/2;tx0=X0+CW/2-SS*SLOT/2;
 }
 const tilePos=t=>({x:bx+t.x*TS,y:by+t.y*TS-t.z*.6,s:TS});
-const sidePos=q=>({x:X0+CW/2-(side.length*SS*.86)/2+q*SS*.86,y:sideY,s:SS*.82});
+// 移出来的：8 个一排，谁也不压着谁。2～3 排放不下就分页：sideP 是一页放几个（0 = 不用分页），最后一格是翻页的按钮，pg 是第几页
+const sideOn=()=>side.map((_,q)=>q).filter(q=>!sideP||Math.floor(q/sideP)===pg);
+function sideCell(q,per,m){const s=SS*.82,st=SS*.86,r=Math.floor(q/per);return{x:X0+CW/2-((m-1)*st+s)/2+(q-r*per)*st,y:sideY+r*(s+5),s}}
+function sidePos(q){if(sideP)return sideCell(q-pg*sideP,8,8);const per=Math.ceil(side.length/sideN);return sideCell(q,per,Math.min(per,side.length-Math.floor(q/per)*per))}
+function flip(){pg=(pg+1)%Math.ceil(side.length/sideP);sfx.tap();say('移出来的，第'+(pg+1)+'页');poke(300)}
 const trayPos=q=>({x:tx0+q*SS+1.5,y:trayY+7,s:SS-3});
 function tile(k,x,y,s,free,a){
   const r=s*.2,e=s*.08;box(x+1,y+e,s-2,s-1,r,free?'#c9b28d':'#6d8a7c');box(x+1,y,s-2,s-2-e,r,free?'#fffaf0':'#b3bfae');
@@ -346,7 +384,8 @@ function draw(){
     if(bump&&bump.i===i&&now-bump.t<240&&!calm)x+=Math.sin((now-bump.t)/20)*3;
     g.save();if(sp<1&&!calm){const c=Math.abs(Math.cos(sp*Math.PI));g.translate(x+TS/2,0);g.scale(Math.max(.06,c),1);g.translate(-x-TS/2,0)}
     tile(T[i].k,x,y,TS,isFree(i));g.restore();g.globalAlpha=1});
-  side.forEach((i,q)=>{const p=sidePos(q);tile(T[i].k,p.x,p.y,p.s,true)});
+  sideOn().forEach(q=>{const p=sidePos(q);tile(T[side[q]].k,p.x,p.y,p.s,true)});
+  if(sideP){const p=sideCell(sideP,8,8),d=hot('flip',p.x-2,p.y-2,p.s+4,p.s+4,flip)?2:0;if(!d)box(p.x+1,p.y+3,p.s-2,p.s-2,9,EDGE);box(p.x+1,p.y+d,p.s-2,p.s-2,9,GREEN);text('翻页',p.x+p.s/2,p.y+d+p.s*.31,12,'#fff');text((pg+1)+'/'+Math.ceil(side.length/sideP),p.x+p.s/2,p.y+d+p.s*.68,12,'#fff')}
   // 槽
   const tw=SS*SLOT+14,x=X0+CW/2-tw/2;box(x,trayY+5,tw,SS+12,16,'#1c5347');box(x,trayY,tw,SS+12,16,tray.length>=6&&!done?'#b5483d':'#7a4b2e');
   for(let q=0;q<SLOT;q++){const p=trayPos(q);box(p.x,p.y,p.s,p.s,9,'rgba(0,0,0,.2)')}

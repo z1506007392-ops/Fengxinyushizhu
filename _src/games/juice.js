@@ -76,18 +76,20 @@ function after(){
 let capT={};
 function winDlg(){if(!done)return;const n=lv;open({title:'第 '+n+' 关，分好了',body:['用了 '+steps+' 步。'+(cover(n+1)?'下一关盖了布，只看得见最上面一层。':'')],picH:120,pic:()=>{const cs=[...new Set(B.flat())].slice(0,5);cs.forEach((c,i)=>{g.save();g.translate((i-(cs.length-1)/2)*42-14,-52);bottle(28,104,[c,c,c,c],null,0,true);g.restore()})},btns:[{t:'下一关',fn:()=>begin1(n+1)}]})}
 function stuck(){
-  const b=[];if(past.length)b.push({t:'撤回一步',fn:undo});if(extra)b.push({t:'加一个空瓶',alt:b.length>0,fn:addB});b.push({t:'这关重来',alt:true,fn:again});
+  const b=[];if(past.length)b.push({t:'撤回一步',fn:undo});b.push({t:'加一个空瓶',alt:b.length>0,fn:addB});b.push({t:'这关重来',alt:true,fn:again});
   sfx.lose();open({title:'倒不动了',body:['剩下的怎么倒都凑不齐了。'],btns:b});
 }
+const back=()=>{if(!done&&!anim&&dead(B))stuck()};
 function undo(){if(anim||done)return;const p=past.pop();if(!p){sfx.no();return}while(p.B.length<B.length){p.B.push([]);p.known.push([])}B=p.B;
   // 看见过的颜色不再盖回去
-  known=p.known;sel=-1;queue=[];glow=null;steps=Math.max(0,steps-1);sfx.tap();save()}
-function addB(){if(anim||done)return;if(!extra){sfx.no();return}extra=0;B.push([]);known.push([]);lifts.push(0);layout();tone(700,.14,{to:1000});save()}
+  known=p.known;sel=-1;queue=[];glow=null;steps=Math.max(0,steps-1);sfx.undo();save()}
+function addB(){if(anim||done)return;if(B.filter(b=>!b.length).length>5){sfx.no();if(!bits.some(b=>b.s))floater('空瓶够多了，先用掉',X0+CW*.7,toolsY-10,16,INK);return}
+  if(!extra){ask('空瓶加完了','再给一个空瓶',()=>{extra=1;addB()});return}extra=0;B.push([]);known.push([]);lifts.push(0);layout();sfx.out();save()}
 function again(){begin1(lv)}
 function hint(){
-  if(anim||done)return;if(!hints){sfx.no();return}
-  const r=solve(B,30000);if(r&&r.length){hints--;glow=r[0];sel=-1;sfx.tap();say('从第'+(r[0][0]+1)+'瓶倒进第'+(r[0][1]+1)+'瓶');save();return}
-  const b=[];if(past.length)b.push({t:'撤回一步',fn:undo});if(extra)b.push({t:'加一个空瓶',alt:b.length>0,fn:addB});b.push({t:'这关重来',alt:true,fn:again});
+  if(anim||done)return;if(!hints){ask('提示用完了','再给 3 次提示',()=>{hints=3;hint()});return}
+  const r=solve(B,30000);if(r&&r.length){hints--;glow=r[0];sel=-1;sfx.hint();say('从第'+(r[0][0]+1)+'瓶倒进第'+(r[0][1]+1)+'瓶');save();return}
+  const b=[];if(past.length)b.push({t:'撤回一步',fn:undo});b.push({t:'加一个空瓶',alt:b.length>0,fn:addB});b.push({t:'这关重来',alt:true,fn:again});
   open({title:'这样倒下去走不通',body:['前面有一步倒错了，撤回几步再试。这次不扣提示。'],btns:b});
 }
 function openMenu(){
@@ -96,7 +98,7 @@ function openMenu(){
     btns:[{t:'接着玩'},{t:'这关重来',alt:true,fn:again}].concat(maxLv>1&&lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:lv===1&&maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
-  busy:()=>!dlg&&(!!anim||!!glow),save,
+  busy:()=>!dlg&&(!!anim||!!glow),save,back,
   step(dt){
     for(let i=0;i<lifts.length;i++){const t=sel===i?1:0;if(Math.abs(lifts[i]-t)>.01){lifts[i]=lerp(lifts[i],t,Math.min(1,dt*18));if(dt)poke(100)}else lifts[i]=t}
     if(anim&&dt){anim.t+=dt;if(anim.t>=anim.go+anim.flow+anim.back)after()}
@@ -107,8 +109,9 @@ const game={
 let pos=[],BWD=46,BHT=150,toolsY=0,rowsN=1,shelf=[];
 function layout(){
   const n=B.length;toolsY=H-SB-(TH<50?7:14)-TH-4;const y0=ST+66,room=toolsY-16-y0;
-  rowsN=n<=4?1:n<=12?2:3;const per=Math.ceil(n/rowsN);
-  const lift0=34;BHT=Math.min(178,(room/rowsN)-lift0-18);BWD=clamp(Math.min(BHT/3.1,(CW-20)/per-9),26,62);BHT=Math.min(BHT,BWD*3.7);
+  const lift0=34;rowsN=n<=4?1:2;
+  if(n>12)for(let r=2,best=0;r<6;r++){const v=Math.min((room/r-lift0-18)/3.1,(CW-20)/Math.ceil(n/r)-9);if(v>best){best=v;rowsN=r}} // 空瓶加多了：哪种排法瓶子最大就用哪种
+  const per=Math.ceil(n/rowsN);BHT=Math.min(178,(room/rowsN)-lift0-18);BWD=clamp(Math.min(BHT/3.1,(CW-20)/per-9),26,62);BHT=Math.min(BHT,BWD*3.7);
   pos=[];shelf=[];let k=0;const rowH=Math.min(room/rowsN,BHT+lift0+44),y1=y0+(room-rowH*rowsN)/2;
   for(let r=0;r<rowsN;r++){const m=Math.min(per,n-k),gap=Math.min((CW-20-m*BWD)/m,26),w=m*BWD+(m-1)*gap,yy=y1+rowH*r+(rowH-BHT-18)/2+lift0/2;shelf.push(yy+BHT);
     for(let i=0;i<m;i++,k++)pos.push({x:X0+CW/2-w/2+i*(BWD+gap),y:yy})}
@@ -183,7 +186,7 @@ function draw(){
   }
   head('第 '+lv+' 关',cover(lv)?'盖布关':[...new Set(B.flat())].length+' 种果汁');
   if(lv===1&&!done&&!a){const s=sel<0?'先点一瓶果汁':'再点一瓶，倒过去',y=toolsY-34;g.font=font(16);const w=g.measureText(s).width+32;box(X0+CW/2-w/2,y-18,w,36,18,CARD);text(s,X0+CW/2,y,16,INK)}
-  const tw=(CW-24-20)/3;tool('undo','undo',X0+12,toolsY,tw,'撤回',past.length?null:0,undo);tool('hint','hint',X0+22+tw,toolsY,tw,'提示',hints,hint);tool('add','bottle',X0+32+tw*2,toolsY,tw,'加个空瓶',extra,addB);
+  const tw=(CW-24-20)/3;tool('undo','undo',X0+12,toolsY,tw,'撤回',past.length?null:-1,undo);tool('hint','hint',X0+22+tw,toolsY,tw,'提示',hints,hint);tool('add','bottle',X0+32+tw*2,toolsY,tw,'加个空瓶',extra,addB);
 }
 if(!load())begin1(Math.max(1,maxLv));
 begin();

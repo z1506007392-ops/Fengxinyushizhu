@@ -10,7 +10,7 @@
   "scripts": {
     "check": "node games/build.mjs --check && python3 space/build.py --check",
     "build": "node games/build.mjs && python3 space/build.py",
-    "test:games": "node games/tests/levels.js && node games/tests/play-sew.js && node games/tests/play-juice.js && node games/tests/play-snack.js && node games/tests/play-tiles.js && node games/tests/play-common.js",
+    "test:games": "node games/tests/levels.js && node games/tests/play-sew.js && node games/tests/play-juice.js && node games/tests/play-snack.js && node games/tests/play-tiles.js && node games/tests/play-ask.js && node games/tests/play-common.js",
     "test:space": "node space/tests/dishes-check.js && node space/tests/menu-smoke.js && node space/tests/e2e.js",
     "test:server": "python3 server-tests/test_mail.py && python3 server-tests/test_door.py"
   }

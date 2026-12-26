@@ -27,7 +27,21 @@ function tone(f,d,o){
     a.connect(v);v.connect(ac.destination);a.start(t);a.stop(t+d+.03)}catch(e){}
 }
 const NOTE=[523,587,659,784,880,1047,1175,1319,1568,1760];
-const sfx={tap(){tone(620,.07,{vol:.08})},no(){tone(190,.16,{to:130,vol:.14})},win(){[0,2,3,5].forEach((n,i)=>tone(NOTE[n],.28,{at:i*.1,vol:.15}))},lose(){[392,330,262].forEach((f,i)=>tone(f,.3,{at:i*.15,vol:.13}))}};
+const sfx={tap(){tone(620,.07,{vol:.08})},no(){tone(190,.16,{to:130,vol:.14})},win(){[0,2,3,5].forEach((n,i)=>tone(NOTE[n],.28,{at:i*.1,vol:.15}))},lose(){[392,330,262].forEach((f,i)=>tone(f,.3,{at:i*.15,vol:.13}))},
+  undo(){tone(700,.07,{vol:.09});tone(470,.1,{at:.07,vol:.09})},hint(){tone(784,.14,{vol:.1});tone(1175,.24,{at:.09,vol:.1})},
+  mix(){for(let i=0;i<7;i++)tone(i%2?520+i*50:380+i*50,.05,{at:i*.055,type:'square',vol:.035});tone(900,.16,{at:.4,vol:.09})},
+  out(){tone(420,.16,{to:980,vol:.11});tone(1175,.12,{at:.15,vol:.08})},near(){tone(294,.12,{vol:.1});tone(294,.16,{at:.17,vol:.1})}, // near：槽里只剩一格了
+  oink(at=0){snort(at,.17,125,210);snort(at+.24,.3,190,105)},                                                                       // 猪哼两声
+  gift(){[784,988,1175,1568].forEach((f,i)=>tone(f,.2,{at:i*.07,vol:.13}));snort(.36,.15,150,250)},                            // 补满了
+  jeer(){[392,330,440,392,330].forEach((f,i)=>tone(f,i===2?.3:.2,{at:[0,.22,.44,.8,1.02][i],type:'square',vol:.09}))}};       // 「略略略」那个调子
+function snort(at,d,f,to){ // 猪叫：锯齿波一抖一抖，再过一道鼻音
+  if(!soundOn||!ac||ac.state!=='running')return;
+  try{const t=ac.currentTime+at,o=ac.createOscillator(),m=ac.createOscillator(),md=ac.createGain(),am=ac.createGain(),q=ac.createBiquadFilter(),v=ac.createGain();
+    o.type='sawtooth';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+d);m.type='triangle';m.frequency.value=36;md.gain.value=.5;am.gain.value=.5;
+    q.type='bandpass';q.Q.value=1.6;q.frequency.setValueAtTime(620,t);q.frequency.exponentialRampToValueAtTime(to>f?1300:480,t+d);
+    v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(.42,t+.03);v.gain.exponentialRampToValueAtTime(.0001,t+d);
+    m.connect(md);md.connect(am.gain);o.connect(am);am.connect(q);q.connect(v);v.connect(ac.destination);o.start(t);m.start(t);o.stop(t+d+.03);m.stop(t+d+.03)}catch(e){}
+}
 // 震动：安卓用 vibrate；苹果没有这个接口，只有手指真的点到开关控件才会轻轻一下，
 // 所以画面上盖了一层透明的开关（pad），不该震的那次在 touchend 里拦掉
 let buzzOn=store.get('buzz')!==false,tick=false;
@@ -70,16 +84,17 @@ const ICON={
 };
 function icon(n,x,y,s,c){g.save();g.translate(x,y);g.scale(s,s);g.strokeStyle=c;g.lineWidth=2.6;g.lineCap=g.lineJoin='round';ICON[n](c);g.restore()}
 
-// 按钮：每一帧边画边登记，点的时候从最上面找
-let hits=[],press=null;
+// 按钮：每一帧边画边登记，点的时候从最上面找。tool 的 n：剩几次；0 画成「+」，点了会问一句再补；-1 是现在用不了；null 不画数字
+// stale：弹窗刚开或刚关、画面还没重画，屏幕上的按钮已经作废，这时候的点一律不算（不然手快连点「是」会给两次）
+let hits=[],press=null,stale=false;
 function hot(id,x,y,w,h,fn){hits.push({id,x,y,w,h,fn});return!!press&&press.id===id&&press.on}
 function round(id,ic,x,y,label,fn){const d=hot(id,x-23,y-23,46,46,fn)?2:0;if(!d)dot(x,y+3,20,EDGE);dot(x,y+d,20,CARD);icon(ic,x,y+d,.95,INK)}
 function tool(id,ic,x,y,w,label,n,fn,on){
-  const h=TH,lo=TH<50?5:0,d=hot(id,x,y,w,h,fn)?3:0,off=n===0;
+  const h=TH,lo=TH<50?5:0,d=hot(id,x,y,w,h,fn)?3:0,off=n===-1;
   g.save();if(off)g.globalAlpha=.6;
   if(!d)box(x,y+4,w,h,18,on?'#256044':EDGE);box(x,y+d,w,h,18,on?GREEN:CARD);
   const c=on?'#fff':INK;icon(ic,x+w/2,y+d+19-lo*.6,lo?.8:.95,c);text(label,x+w/2,y+d+42-lo*1.4,13,c,{max:w-8});g.restore();
-  if(n!=null){const bx=x+w-6,by=y+d+3;dot(bx,by,11,off?SOFT:RED);text(String(n),bx,by,13,'#fff')}
+  if(n!=null&&!off){const bx=x+w-6,by=y+d+3;dot(bx,by,11,n?RED:GREEN);text(n?String(n):'+',bx,by,n?13:17,'#fff')}
 }
 function bigBtn(id,x,y,w,label,alt,fn){const d=hot(id,x,y,w,50,fn)?3:0;if(!alt&&!d)box(x,y+4,w,48,16,'#9c2a23');box(x,y+d,w,48,16,alt?'#e9dcc6':RED);text(label,x+w/2,y+d+24,18,alt?INK:'#fff',{max:w-16})}
 function head(title,sub,badge){
@@ -92,8 +107,8 @@ function head(title,sub,badge){
 
 // 弹窗
 let dlg=null,dlgAt=0;
-function open(d){dlg=d;dlgAt=now;press=null;poke(500);say([d.title].concat(d.body||[]).join('。'))}
-function shut(){dlg=null;press=null;poke(500)}
+function open(d){dlg=d;dlgAt=now;press=null;hits=[];stale=true;poke(500);say([d.title].concat(d.body||[]).join('。'))}
+function shut(){dlg=null;press=null;hits=[];stale=true;poke(500)}
 function drawDlg(){
   const d=dlg,w=Math.min(W-32,360),iw=w-40,k=calm?1:ease((now-dlgAt)/240);
   const lines=[];(d.body||[]).forEach((p,i)=>{wrap(p,16,iw,false).forEach(l=>lines.push(l));if(i<d.body.length-1)lines.push(null)});
@@ -111,8 +126,26 @@ function drawDlg(){
   if(rh){yy+=8;rows.forEach((r,i)=>{const on=r.get();hot('row'+i,x+12,yy,w-24,56,()=>{r.set(!on);sfx.tap();poke()});
     text(r.t,x+20,yy+(r.sub?19:28),17,INK,{align:'left',max:iw-70});if(r.sub)text(r.sub,x+20,yy+39,13,SOFT,{align:'left',bold:false,max:iw-70});
     box(x+w-20-52,yy+13,52,30,15,on?GREEN:'#cbbda8');dot(x+w-20-52+(on?37:15),yy+28,11.5,'#fff');yy+=56})}
-  yy+=10;btns.forEach((b,i)=>{bigBtn('dlg'+i,x+20,yy,iw,b.t,b.alt,()=>{sfx.tap();if(!b.stay)shut();b.fn&&b.fn()});yy+=58});
+  yy+=10;btns.forEach((b,i)=>{bigBtn('dlg'+i,x+20,yy,iw,b.t,b.alt,()=>{(b.snd||sfx.tap)();if(!b.stay)shut();b.fn&&b.fn()});yy+=58});
   g.globalAlpha=1;
+}
+
+// 次数用完了：问一句。答「是」就补满接着玩，答「不是」就挨一句，什么都不给。关掉以后 game.back 负责把输了的弹窗接回来
+const JEER=['那你自己慢慢玩','嘴硬是吧，那没有了','行，那你干瞪眼吧','不说实话，不给','那你可真厉害，自己来'];let nay=0;
+function ask(why,prize,give,late){
+  sfx.oink(late);open({title:'冯芯宇是猪吗？',body:[why+'。答对了，'+prize+'。'],picH:104,pic:()=>pig(false),btns:[
+    {t:'是',snd:sfx.gift,fn(){give();floater('答对了，补上',W/2,H*.4,22,RED)}},
+    {t:'不是',alt:true,snd:sfx.jeer,fn(){open({title:JEER[nay++%JEER.length],body:['答错了，次数不给。'],picH:104,pic:()=>pig(true),btns:[{t:'哼，自己玩就自己玩',fn(){if(game.back)game.back()}},{t:'我改口',alt:true,fn:()=>ask(why,prize,give)}]})}}]});
+}
+function pig(rude){
+  const E=(x,y,a,b,t,c)=>{g.save();g.translate(x,y);g.rotate(t);g.scale(a,b);g.beginPath();g.arc(0,0,1,0,TAU);g.restore();g.fillStyle=c;g.fill()},L=(c,w,f)=>{g.beginPath();f();g.strokeStyle=c;g.lineWidth=w;g.stroke()};
+  g.save();g.translate(0,3);g.lineCap=g.lineJoin='round';if(rude)g.rotate(-.1);
+  for(const s of[-1,1]){E(s*30,-33,11,18,s*.75,'#ee8ba6');E(s*30,-31,6,12,s*.75,'#d96a8a')}
+  E(0,2,47,43,0,'#d9718f');E(0,0,47,42,0,'#f9aec1');for(const s of[-1,1])E(s*33,13,8,5.5,0,'rgba(226,82,112,.45)');
+  if(rude){E(4,34,8,11,.1,'#d63f35');L('#a92c26',1.8,()=>{g.moveTo(4,28);g.lineTo(5,38)})}
+  E(0,14,20,14.5,0,'#d9718f');E(0,12.5,20,14,0,'#ff8fab');for(const s of[-1,1])E(s*7,12.5,3.2,5,0,'#a3405c');
+  if(rude)for(const s of[-1,1])L('#4a2b30',3.6,()=>{g.moveTo(s*24,-14);g.lineTo(s*14,-9);g.lineTo(s*24,-4)});else for(const s of[-1,1]){dot(s*18,-9,5,'#4a2b30');dot(s*18-1.6,-10.8,1.7,'#fff')}
+  g.restore();
 }
 
 // 飘字和纸屑
@@ -138,7 +171,7 @@ function size(){
 function at(e){const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]}
 let pid=null;
 pad.addEventListener('pointerdown',e=>{
-  if(pid!==null&&pid!==e.pointerId)return;pid=e.pointerId;tick=false;poke();
+  if(stale){poke();return}if(pid!==null&&pid!==e.pointerId)return;pid=e.pointerId;tick=false;poke();
   const[x,y]=at(e);press=null;
   for(let i=hits.length-1;i>=0;i--){const b=hits[i];if(x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h){press={id:b.id,on:true};return}}
   if(!dlg&&game.down)game.down(x,y);
@@ -169,7 +202,7 @@ function frame(t){
   requestAnimationFrame(frame);now=t;const dt=last?clamp((t-last)/1000,0,.05):.016;last=t;
   if(due){wakeUntil=Math.max(wakeUntil,t+due);due=0}
   if(t>wakeUntil&&!(game.busy&&game.busy()))return;
-  g.setTransform(DPR,0,0,DPR,0,0);hits=[];g.globalAlpha=1;
+  g.setTransform(DPR,0,0,DPR,0,0);hits=[];stale=false;g.globalAlpha=1;
   game.step(dlg?0:dt);game.draw(dt);drawBits(dt);if(dlg)drawDlg();
 }
 function begin(){now=performance.now();size();requestAnimationFrame(frame)}

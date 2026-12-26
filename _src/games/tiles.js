@@ -75,54 +75,53 @@ function solve(T,on0,tray0,limit){
   const ok=go();solve.n=n;return ok?path.slice():out?undefined:null;
 }
 // --- 状态：on 在桌上，tray 在槽里，其余已经收走。past 记每一步 [牌,和谁配成对(-1 没配),它原来在槽里第几个] ---
-let lv=1,T=[],on=[],tray=[],past=[],undos=5,hints=3,mixes=1,over=false,done=false,revived=false,glow=[],fly=[],puffs=[],bump=null,streak=0,maxLv=store.get('tiles.top')||1,enter=-9999,spin=-9999;
+let lv=1,T=[],on=[],tray=[],past=[],undos=5,hints=3,mixes=1,over=false,done=false,glow=[],fly=[],puffs=[],bump=null,streak=0,maxLv=store.get('tiles.top')||1,enter=-9999,spin=-9999;
 const isFree=i=>loose(T,on,i),leftN=()=>on.filter(Boolean).length+tray.length;
 function fresh(){fly=[];puffs=[];glow=[];bump=null}
-function begin1(n){lv=n;T=make(n).T;on=T.map(()=>true);tray=[];past=[];undos=5;hints=3;mixes=1;streak=0;over=done=revived=false;fresh();if(W)layout();enter=now;poke(1200);save()}
-function save(){if(done){store.set('tiles.now',null);return}store.set('tiles.now',{v:1,lv,ks:T.map(t=>t.k),on:on.map(Number),tray,past,undos,hints,mixes,over,revived})}
+function begin1(n){lv=n;T=make(n).T;on=T.map(()=>true);tray=[];past=[];undos=5;hints=3;mixes=1;streak=0;over=done=false;fresh();if(W)layout();enter=now;poke(1200);save()}
+function save(){if(done){store.set('tiles.now',null);return}store.set('tiles.now',{v:1,lv,ks:T.map(t=>t.k),on:on.map(Number),tray,past,undos,hints,mixes,over})}
 function load(){
   const d=store.get('tiles.now');
   try{if(d&&d.v===1&&d.lv>0){const m=make(d.lv|0).T,n=m.length,id=i=>Number.isInteger(i)&&i>=0&&i<n;
     if(d.ks.length!==n||d.on.length!==n||!d.ks.every(k=>Number.isInteger(k)&&k>=0&&k<KINDS)||!d.tray.every(i=>id(i)&&!d.on[i])||d.tray.length>SLOT||new Set(d.tray.map(i=>d.ks[i])).size!==d.tray.length)return false;
     const c={};let left=0;d.ks.forEach((k,i)=>{if(d.on[i]||d.tray.includes(i)){left++;c[k]=(c[k]||0)+1}});if(!left||Object.values(c).some(x=>x%2))return false;
     lv=d.lv|0;T=m;T.forEach((t,i)=>t.k=d.ks[i]);on=d.on.map(Boolean);tray=d.tray;past=Array.isArray(d.past)&&d.past.every(p=>Array.isArray(p)&&id(p[0])&&(p[1]===-1||id(p[1])))?d.past:[];
-    undos=d.undos|0;hints=d.hints|0;mixes=d.mixes|0;revived=!!d.revived;over=tray.length>=SLOT;return true}}catch(e){}
+    undos=d.undos|0;hints=d.hints|0;mixes=d.mixes|0;over=tray.length>=SLOT;return true}}catch(e){}
   return false;
 }
 function choose(i){
   if(over||done)return;const p=tilePos(T[i]),k=T[i].k;on[i]=false;glow=glow.includes(i)?glow.filter(g=>g!==i):[];
   const at=tray.findIndex(q=>T[q].k===k);buzz(at<0?8:25);
-  if(at<0){past.push([i,-1,tray.length]);tray.push(i);fly.push({i,slot:tray.length-1,x:p.x,y:p.y,s:p.s,t:0,d:.2});streak=0;tone(560,.08,{vol:.1});say(NAMES[k]+'，槽里 '+tray.length+' 张')}
+  if(at<0){past.push([i,-1,tray.length]);tray.push(i);fly.push({i,slot:tray.length-1,x:p.x,y:p.y,s:p.s,t:0,d:.2});streak=0;tone(560,.08,{vol:.1});if(tray.length===SLOT-1)sfx.near();say(NAMES[k]+'，槽里 '+tray.length+' 张')}
   else{const j=tray[at];past.push([i,j,at]);tray.splice(at,1);fly=fly.filter(f=>f.i!==j);puffs.push({i,j,slot:at,x:p.x,y:p.y,s:p.s,t:0});const n=Math.min(streak++,6);tone(NOTE[n],.14,{at:.16,vol:.13});tone(NOTE[n+2],.2,{at:.24,vol:.13});say('一对'+NAMES[k]+'，收走了')}
   if(!leftN()){done=true;if(lv+1>maxLv){maxLv=lv+1;store.set('tiles.top',maxLv)}setTimeout(()=>{if(done){confetti(80);sfx.win()}},420);setTimeout(winDlg,1100)}
-  else if(tray.length>=SLOT){over=true;setTimeout(()=>{if(over){sfx.lose();loseDlg()}},450)}
+  else if(tray.length>=SLOT){over=true;setTimeout(()=>{if(over&&!dlg){sfx.lose();loseDlg()}},450)}
   save();poke(900);
 }
 function undo(){
-  if(done||!undos||!past.length){sfx.no();return}const[i,j,at]=past.pop();on[i]=true;if(j>=0)tray.splice(Math.min(at,tray.length),0,j);else tray=tray.filter(q=>q!==i);
-  undos--;over=false;streak=0;fresh();sfx.tap();save();poke()}
+  if(done||!past.length){sfx.no();return}if(!undos){ask('撤回用完了','再给 5 次撤回',()=>{undos=5;undo()});return}const[i,j,at]=past.pop();on[i]=true;if(j>=0)tray.splice(Math.min(at,tray.length),0,j);else tray=tray.filter(q=>q!==i);
+  undos--;over=false;streak=0;fresh();sfx.undo();save();poke()}
 function hint(){
-  if(done||over)return;if(!hints){sfx.no();return}
+  if(done||over)return;if(!hints){ask('提示用完了','再给 3 次提示',()=>{hints=3;hint()});return}
   const s=solve(T,on,tray,8000);
-  if(s){hints--;const a=s[0],b=s[1];glow=b!=null&&T[a].k===T[b].k&&isFree(b)?[a,b]:[a];sfx.tap();say('试试'+NAMES[T[a].k]);save();poke();return}
-  const b=[];if(undos&&past.length)b.push({t:'撤回一步',fn:undo});if(mixes)b.push({t:'洗牌',alt:b.length>0,fn:reshuffle});b.push({t:'接着想想',alt:true});
+  if(s){hints--;const a=s[0],b=s[1];glow=b!=null&&T[a].k===T[b].k&&isFree(b)?[a,b]:[a];sfx.hint();say('试试'+NAMES[T[a].k]);save();poke();return}
+  const b=[];if(past.length)b.push({t:'撤回一步',fn:undo});b.push({t:'洗牌',alt:b.length>0,fn:reshuffle});b.push({t:'接着想想',alt:true});
   open({title:s===null?'这样走不通了':'这一步不好说',body:[s===null?'剩下的牌怎么拿都会把槽放满。退几步或者洗牌再来，这次不扣提示。':'没找到稳妥的走法。退几步或者洗牌会容易些，这次不扣提示。'],btns:b});
 }
 function reshuffle(){ // 槽里的牌放回原处，桌上的全部重新发，发完还是一定能过
-  if(done||!mixes){sfx.no();return}tray.forEach(i=>on[i]=true);tray=[];const r=rng(Math.floor(Math.random()*1e9)),seq=order(T,on,r),f=faces(plan(lv).kinds,r),ks=deal(seq.length,plan(lv).kinds,r);
-  seq.forEach((i,q)=>T[i].k=f[ks[q]]);mixes--;over=false;past=[];streak=0;fresh();spin=now;tone(400,.25,{to:900,vol:.1});save();poke(700)}
+  if(done){sfx.no();return}if(!mixes){ask('洗牌用完了','再给 1 次洗牌',()=>{mixes=1;reshuffle()});return}tray.forEach(i=>on[i]=true);tray=[];const r=rng(Math.floor(Math.random()*1e9)),seq=order(T,on,r),f=faces(plan(lv).kinds,r),ks=deal(seq.length,plan(lv).kinds,r);
+  seq.forEach((i,q)=>T[i].k=f[ks[q]]);mixes--;over=false;past=[];streak=0;fresh();spin=now;sfx.mix();save();poke(700)}
 function winDlg(){if(!done)return;const n=lv;open({title:'第 '+n+' 关，收干净了',body:[],picH:96,pic:()=>{[9,38,32].forEach((k,i)=>{g.save();g.translate((i-1)*68,0);g.rotate((i-1)*.12);box(-30.5,-37.5,61,60*RATIO,10,EDGE);tile(k,-29,-36,58,true);g.restore()})},btns:[{t:'下一关',fn:()=>begin1(n+1)}]})}
 function loseDlg(){
-  const b=[];if(undos&&past.length)b.push({t:'撤回一步',fn:undo});if(mixes)b.push({t:'放回去，重新洗牌',alt:b.length>0,fn:reshuffle});
-  if(!b.length&&!revived)b.push({t:'再给一次洗牌',fn(){revived=true;mixes=1;reshuffle()}});
+  const b=[];if(past.length)b.push({t:'撤回一步',fn:undo});b.push({t:'放回去，重新洗牌',alt:b.length>0,fn:reshuffle});
   b.push({t:'这关重来',alt:b.length>0,fn:()=>begin1(lv)});open({title:'槽放满了',body:['还剩 '+leftN()+' 张没收。这关一定能过，换个顺序试试。'],btns:b});
 }
 function openMenu(){
   sfx.tap();open({title:'麻将对对收',body:['点一张牌放进上面的槽，凑成一样的两张就收走，全部收完过关。上面压着牌，或者左右都贴着牌，就点不动。槽里放满 4 张就输了。'],
-    rows:SET_ROWS,btns:[{t:'接着玩',fn(){if(over)loseDlg()}},{t:'这关重来',alt:true,fn:()=>begin1(lv)}].concat(lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
+    rows:SET_ROWS,btns:[{t:'接着玩',fn:()=>game.back()},{t:'这关重来',alt:true,fn:()=>begin1(lv)}].concat(lv!==1?[{t:'回到第 1 关',alt:true,fn:()=>begin1(1)}]:maxLv>1?[{t:'去第 '+maxLv+' 关',alt:true,fn:()=>begin1(maxLv)}]:[])});
 }
 const game={
-  busy:()=>!dlg&&glow.length>0&&!calm,save,
+  busy:()=>!dlg&&glow.length>0&&!calm,save,back(){if(over)loseDlg()},
   down(x,y){
     if(over||done||now-spin<350||!calm&&now-enter<600)return; // 牌还在往下落、没显出来，先不让点
     let m=-1;for(let i=0;i<T.length;i++)if(on[i]){const p=tilePos(T[i]);if(x>=p.x&&x<=p.x+p.s&&y>=p.y&&y<=p.y+p.s*RATIO&&(m<0||T[i].z>T[m].z))m=i}

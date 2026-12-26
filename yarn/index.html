@@ -51,7 +51,8 @@ footer{bottom:0;padding:0 12px 14px;grid-template-columns:72px minmax(0,1fr) 72p
 .tool i{width:36px;height:36px}
 .tool span{font-size:15px;line-height:1.1}
 .tool em{position:absolute;top:-6px;right:-4px;min-width:26px;height:26px;line-height:26px;border-radius:13px;background:var(--red);color:#fff;color:light-dark(#fff,#3c1512);font-style:normal;font-size:15px;font-weight:700;text-align:center}
-.tool.empty{opacity:.55}
+.tool.empty em{background:#2f8455;color:#fff}
+#pig{display:block;width:132px;height:116px;margin:0 auto 4px}
 .tool[aria-pressed=true]{background:var(--on);color:#fff;color:light-dark(#fff,#2b2a1c)}
 [data-mode=dark] .tool[aria-pressed=true] path:last-child{stroke:#2b2a1c}
 #mid{display:flex;flex-direction:column;align-items:center}
@@ -613,7 +614,15 @@ function hiss(t,d,f0,f1,g){const a=audio();if(!a)return;if(!nz){nz=a.createBuffe
   const s=a.createBufferSource(),q=a.createBiquadFilter(),v=a.createGain(),n=a.currentTime+t;s.buffer=nz;q.type='bandpass';q.Q.value=1.4;q.frequency.setValueAtTime(f0,n);q.frequency.exponentialRampToValueAtTime(f1,n+d);v.gain.setValueAtTime(g,n);v.gain.exponentialRampToValueAtTime(.0001,n+d);s.connect(q).connect(v).connect(a.destination);s.start(n);s.stop(n+d)}
 const SC=[392,440,523,587,659,784,880,1047,1175,1319];
 const snd={pull(k,len){hiss(0,.12+len*.018,700,3400,.16);tone(SC[Math.min(k,9)],.03,.22,.13)},bump(){tone(150,0,.18,.3,'sine',62);hiss(0,.09,500,200,.25)},heart(){tone(330,.12,.18,.1);tone(247,.26,.3,.1)},hint(){tone(784,0,.14,.09);tone(1175,.09,.22,.09)},tick(){tone(1000,0,.05,.05,'square')},
- win(){[523,659,784,1047,1319].forEach((f,i)=>tone(f,i*.1,.4,.13))},lose(){[392,330,262].forEach((f,i)=>tone(f,i*.17,.4,.12))},tap(){tone(620,0,.05,.05)}};
+ win(){[523,659,784,1047,1319].forEach((f,i)=>tone(f,i*.1,.4,.13))},lose(){[392,330,262].forEach((f,i)=>tone(f,i*.17,.4,.12))},tap(){tone(620,0,.05,.05)},
+ oink(t=0){snort(t,.17,125,210);snort(t+.24,.3,190,105)},gift(){[784,988,1175,1568].forEach((f,i)=>tone(f,i*.07,.2,.13));snort(.36,.15,150,250)},
+ jeer(){[392,330,440,392,330].forEach((f,i)=>tone(f,[0,.22,.44,.8,1.02][i],i===2?.3:.2,.09,'square'))}};
+function snort(t,d,f,to){const a=audio();if(!a)return; // 猪叫：锯齿波一抖一抖，再过一道鼻音
+  const o=a.createOscillator(),m=a.createOscillator(),md=a.createGain(),am=a.createGain(),q=a.createBiquadFilter(),v=a.createGain(),n=a.currentTime+t;
+  o.type='sawtooth';o.frequency.setValueAtTime(f,n);o.frequency.exponentialRampToValueAtTime(to,n+d);m.type='triangle';m.frequency.value=36;md.gain.value=.5;am.gain.value=.5;
+  q.type='bandpass';q.Q.value=1.6;q.frequency.setValueAtTime(620,n);q.frequency.exponentialRampToValueAtTime(to>f?1300:480,n+d);
+  v.gain.setValueAtTime(.0001,n);v.gain.exponentialRampToValueAtTime(.42,n+.03);v.gain.exponentialRampToValueAtTime(.0001,n+d);
+  m.connect(md).connect(am.gain);o.connect(am).connect(q).connect(v).connect(a.destination);o.start(n);m.start(n);o.stop(n+d+.03);m.stop(n+d+.03)}
 
 /* ---------- 震动 ----------
    安卓：navigator.vibrate，长短随便编。
@@ -689,11 +698,11 @@ function hit(f){ // 撞到挡路的线
 let shake=-1e9,shakeDir=0;const SHAKE=420;
 function jolt(){const c=$('card');c.classList.remove('jolt');void c.offsetWidth;c.classList.add('jolt')}
 function finish(){G.over=true;S.stars[G.n]=Math.max(S.stars[G.n]||0,G.cont?1:G.hearts);S.max=Math.max(S.max,G.n+1);face('H');hush();const me=G;busy=setTimeout(()=>{if(G===me){snd.win();buzz('win');winSheet()}},calm?250:850)}
-function fail(why){G.over=true;G.why=why;hush();const me=G;busy=setTimeout(()=>{if(G===me){snd.lose();buzz('lose');loseSheet()}},750)}
+function fail(why){G.over=true;G.why=why;hush();const me=G;busy=setTimeout(()=>{if(G===me){snd.lose();buzz('lose');ask(why,.7)}},750)}
 
 /* ---------- 顶部信息和小猫 ---------- */
 function hud(){$('lvName').textContent='第 '+G.n+' 关';$('hearts').innerHTML=[0,1,2].map(i=>I.heart.replace('<svg','<svg class="'+(i<G.hearts?'':'lost')+'"')).join('');$('hearts').setAttribute('aria-label','还剩 '+G.hearts+' 颗心');
-  $('hintN').textContent=G.hints;$('bHint').classList.toggle('empty',!G.hints);$('bGuide').setAttribute('aria-pressed',guide);
+  $('hintN').textContent=G.hints||'+';$('bHint').classList.toggle('empty',!G.hints);$('bGuide').setAttribute('aria-pressed',guide);
   const k=1-G.alive.size/G.l.strands.length;$('ball').setAttribute('transform',`translate(${68+k*6} ${56-15*(.38+k*.72)}) scale(${(.38+k*.72).toFixed(3)}) rotate(${(k*540).toFixed(0)})`);clock()}
 let shown='';
 function clock(){const t=S.opt.calm?'不限时':mmss(G.left);if(t!==shown){$('time').textContent=shown=t}$('clock').classList.toggle('hurry',!S.opt.calm&&G.left<=20)}
@@ -808,8 +817,9 @@ $('zIn').addEventListener('input',e=>{tween=null;const z=Math.exp(e.target.value
 const step=k=>{const c={...cam},r=clamp(cam.z*k,1,zmax())/cam.z;fly({z:c.z*r,x:c.x*r,y:c.y*r})};
 const on=(id,f)=>{const b=$(id);tick(b);b.onclick=()=>{audio();buzz('tap');setTimeout(f,0)}};
 on('zPlus',()=>step(1.45));on('zOut',()=>step(1/1.45));
-on('bHint',()=>{if(G.over)return;if(G.hot>=0&&!G.soft){show(G.hot);return say('就是闪黄光的这根',1800)}
-  if(!G.hints)return say('这关的 3 次提示用完啦',1800);G.hints--;G.soft=false;clearTimeout(bo);G.hot=free();snd.hint();show(G.hot);say('试试闪黄光的这根',2200);hud();save();dirty=true});
+on('bHint',useHint);
+function useHint(){if(G.over)return;if(G.hot>=0&&!G.soft){show(G.hot);return say('就是闪黄光的这根',1800)}
+  if(!G.hints)return ask('hint');G.hints--;G.soft=false;clearTimeout(bo);G.hot=free();snd.hint();show(G.hot);say('试试闪黄光的这根',2200);hud();save();dirty=true}
 on('bGuide',()=>{guide=!guide;snd.tap();hud();dirty=true;guide?say('按住一根线，能看它往哪走、被谁挡着',3200):hush()});
 on('bMode',()=>{S.opt.mode=ink.dark?'light':'dark';mode();save()});
 on('bSet',()=>setSheet());on('bAlbum',()=>albumSheet());
@@ -819,26 +829,38 @@ on('bAgain',()=>{if(!G.started||G.over)return start(G.n);open(`<h2>重新开始�
 let canClose=true,back=null;
 function open(h,close=true){canClose=close;if($('veil').hidden)back=document.activeElement;$('sheet').innerHTML=h;$('sheet').querySelectorAll('button').forEach(tick);$('veil').hidden=false;$('app').inert=true;$('sheet').scrollTop=0;$('sheet').focus({preventScroll:true})}
 function shut(){$('veil').hidden=true;$('app').inert=false;if(back&&back.focus)back.focus({preventScroll:true});dirty=true}
-$('veil').addEventListener('click',e=>{if(e.target===$('veil')&&canClose)return shut();const b=e.target.closest('[data-a]');if(!b||b.disabled)return;audio();buzz('tap');setTimeout(()=>{if(b.isConnected)act(b)},0)});
+$('veil').addEventListener('click',e=>{if(e.target===$('veil')&&canClose)return leave();const b=e.target.closest('[data-a]');if(!b||b.disabled)return;audio();buzz('tap');setTimeout(()=>{if(b.isConnected&&!$('veil').hidden)act(b)},0)});
 function act(b){const a=b.dataset.a;
-  if(a==='close')shut();else if(a==='again'){shut();start(G.n)}else if(a==='next'){shut();start(G.n+1)}
-  else if(a==='more'){shut();G.over=false;G.cont=true;if(G.why==='time')G.left=60;else{G.hearts=1;if(!S.opt.calm&&G.left<30)G.left=30}face('');hud();save();say('再给你一次机会，慢慢来',2200)}
+  if(a==='close')leave();else if(a==='again'){shut();start(G.n)}else if(a==='next'){shut();start(G.n+1)}
+  else if(a==='ask')ask(b.dataset.w);else if(a==='no')jeer(b.dataset.w);
+  else if(a==='yes'){const w=b.dataset.w;shut();snd.gift();
+    if(w==='hint'){G.hints=3;hud();save();return useHint()}
+    G.over=false;G.why='';G.cont=true;if(w==='time')G.left=G.l.time;else{G.hearts=3;if(!S.opt.calm&&G.left<30)G.left=30}face('H',1200);hud();save();say(w==='time'?'答对了，时间加满':'答对了，三颗心补满',2200)}
   else if(a==='sound'){S.opt.sound=!S.opt.sound;if(S.opt.sound)snd.tap();save();setSheet()}
   else if(a==='buzz'){S.opt.buzz=!S.opt.buzz;buzz('pull');save();setSheet()}
   else if(a==='calm'){S.opt.calm=!S.opt.calm;clock();save();setSheet()}
   else if(a==='help')helpSheet();else if(a==='album')albumSheet();
   else if(a==='lv'){shut();const n=+b.dataset.n;if(n!==G.n||G.over)start(n)}}
-addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('veil').hidden&&canClose)shut();if(!$('veil').hidden)return;if(e.key==='+'||e.key==='=')step(1.45);if(e.key==='-')step(1/1.45)});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('veil').hidden&&canClose)leave();if(!$('veil').hidden)return;if(e.key==='+'||e.key==='=')step(1.45);if(e.key==='-')step(1/1.45)});
+function leave(){shut();if(G.over&&G.why)loseSheet()} // 输了的时候关掉图册之类的，回到输了的弹窗，不会卡住
+// 次数用完了：问一句。答「是」就补满接着玩，答「不是」就挨一句，什么都不给。w 是 hint、hearts 或 time
+const JEER=['那你自己慢慢玩','嘴硬是吧，那没有了','行，那你干瞪眼吧','不说实话，不给','那你可真厉害，自己来'],WHY={hint:['提示用完了','再给 3 次提示'],hearts:['三颗心用完了','三颗心补满，接着抽'],time:['时间到了','时间加满，接着抽']};let nay=0;
+function ask(w,late){snd.oink(late);open(`${pig(0)}<h2>冯芯宇是猪吗？</h2><p>${WHY[w][0]}。答对了，${WHY[w][1]}。</p><button class="big" data-a="yes" data-w="${w}">是</button><button class="big alt" data-a="no" data-w="${w}">不是</button>`,false)}
+function jeer(w){snd.jeer();open(`${pig(1)}<h2>${JEER[nay++%JEER.length]}</h2><p>答错了，次数不给。</p><button class="big" data-a="close">哼，自己玩就自己玩</button><button class="big alt" data-a="ask" data-w="${w}">我改口</button>`,false)}
+const pig=rude=>`<svg id="pig" viewBox="-60 -56 120 106" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><g ${rude?'transform="rotate(-6)"':''}>${[-1,1].map(s=>`<g transform="translate(${s*30} -33) rotate(${s*43})"><ellipse rx="11" ry="18" fill="#ee8ba6"/><ellipse cy="2" rx="6" ry="12" fill="#d96a8a"/></g>`).join('')}
+<ellipse cy="2" rx="47" ry="43" fill="#d9718f"/><ellipse rx="47" ry="42" fill="#f9aec1"/><g fill="#e25270" fill-opacity=".45"><ellipse cx="-33" cy="13" rx="8" ry="5.500"/><ellipse cx="33" cy="13" rx="8" ry="5.500"/></g>
+${rude?'<ellipse cx="4" cy="34" rx="8" ry="11" fill="#d63f35"/><path d="M4 28l1 10" stroke="#a92c26" stroke-width="1.800"/>':''}<ellipse cy="14" rx="20" ry="14.500" fill="#d9718f"/><ellipse cy="12.500" rx="20" ry="14" fill="#ff8fab"/><g fill="#a3405c"><ellipse cx="-7" cy="12.500" rx="3.200" ry="5"/><ellipse cx="7" cy="12.500" rx="3.200" ry="5"/></g>
+${rude?'<path d="M-24-14l10 5-10 5M24-14l-10 5 10 5" fill="none" stroke="#4a2b30" stroke-width="3.600"/>':'<g fill="#4a2b30"><circle cx="-18" cy="-9" r="5"/><circle cx="18" cy="-9" r="5"/></g><g fill="#fff"><circle cx="-19.600" cy="-10.800" r="1.700"/><circle cx="16.400" cy="-10.800" r="1.700"/></g>'}</g></svg>`;
 const stars=(n,k)=>`<div class="${k}" role="img" aria-label="${n} 颗星">${[1,2,3].map(i=>I.star.replace('<svg','<svg class="'+(i<=n?'':'off')+'"')).join('')}</div>`;
 const sw=(a,on,t,s)=>`<button class="row" role="switch" aria-checked="${on}" data-a="${a}"><span>${t}<small>${s}</small></span><u></u></button>`;
 function setSheet(){open(`<h2>线头快跑</h2><div>${sw('sound',S.opt.sound,'声音','没声音的话，看看手机是不是静音了')}${sw('buzz',S.opt.buzz,'震动','点箭头和按钮时轻轻震一下')}${sw('calm',S.opt.calm,'不限时','关掉倒计时，慢慢想')}</div><button class="big alt" data-a="help">怎么玩</button><button class="big alt" data-a="album">图册</button><button class="big" data-a="close">接着玩</button>`)}
-function helpSheet(){open(`<h2>怎么玩</h2><ol><li>每个箭头都是一根毛线的线头，点它，整根线就顺着箭头抽走。</li><li>箭头正前方一路到边上都不能有别的线，挡着就抽不动，还会扣一颗心。</li><li>先抽外面的，里面的路就通了。全部抽完就过关。</li><li>三颗心用完，或者时间到了，这关就要重来。</li><li>「提示」会指一根现在能抽的线，每关 3 次。</li><li>「辅助线」随便开。开着的时候按住一根线，能看它往哪走、被谁挡着。</li><li>两根手指放大缩小，一根手指拖着看。</li></ol><button class="big" data-a="close">知道了</button>`)}
+function helpSheet(){open(`<h2>怎么玩</h2><ol><li>每个箭头都是一根毛线的线头，点它，整根线就顺着箭头抽走。</li><li>箭头正前方一路到边上都不能有别的线，挡着就抽不动，还会扣一颗心。</li><li>先抽外面的，里面的路就通了。全部抽完就过关。</li><li>三颗心用完，或者时间到了，会停下来问你一句话，答对了接着抽。</li><li>「提示」会指一根现在能抽的线，每关 3 次，用完了也是问那句话。</li><li>「辅助线」随便开。开着的时候按住一根线，能看它往哪走、被谁挡着。</li><li>两根手指放大缩小，一根手指拖着看。</li></ol><button class="big" data-a="close">知道了</button>`)}
 function thumb(c,rows,color,upto=1e9){const W=Math.max(...rows.map(r=>r.length)),H=rows.length,g=c.getContext('2d'),k=Math.floor(Math.min(c.width/W,c.height/H)),ox=(c.width-W*k)>>1,oy=(c.height-H*k)>>1;g.clearRect(0,0,c.width,c.height);let n=0;rows.forEach((r,y)=>[...r].forEach((q,x)=>{if(q==='.'||n++>=upto)return;if(color){g.fillStyle=color;g.fillRect(ox+x*k,oy+y*k,k,k)}else g.drawImage(knitTile(q,48),ox+x*k,oy+y*k,k,k)}))}
 function albumSheet(){const inf=Math.max(S.max,C.N+1);open(`<h2>图册</h2><p>拆过的图案都在这里</p><div id="grid">${ART.map((a,i)=>{const n=i+1,ok=n<=S.max,got=S.stars[n];return`<button data-a="lv" data-n="${n}" ${ok?'':'disabled'} class="${n===G.n?'now':''}"><canvas width="228" height="228"></canvas>${got?a.name:ok?'第 '+n+' 关':'还没到'}${got?stars(got,'mini'):'<div class="mini"></div>'}</button>`}).join('')}</div>${S.max>C.N?`<button class="big alt" data-a="lv" data-n="${inf}">无尽关：第 ${inf} 关</button>`:''}<button class="big" data-a="close">接着玩</button>`);
   document.querySelectorAll('#grid canvas').forEach((c,i)=>thumb(c,ART[i].rows,S.stars[i+1]?null:ink.dot))}
 function winSheet(){const l=G.l,n=S.stars[G.n];open(`<h2>${G.n===C.N?'12 张全拆完啦！':'抽完啦！'}</h2><canvas id="pic" width="600" height="600" role="img" aria-label="${l.name}"></canvas>${stars(G.cont?1:G.hearts,'stars')}<p>${l.name}，用时 ${mmss(G.used)}</p>${G.n===C.N?'<p>后面是无尽关，同样的图案，线路每次都不一样。</p>':''}<button class="big" data-a="next">下一关</button><button class="big alt" data-a="again">再玩一次</button>`,false);
   const c=$('pic'),tot=l.rows.join('').replace(/\./g,'').length,t0=performance.now();if(calm)return thumb(c,l.rows);(function go(){if(!c.isConnected)return;const k=Math.min(1,(performance.now()-t0)/900);thumb(c,l.rows,null,Math.ceil(k*tot));if(k<1)requestAnimationFrame(go)})()}
-function loseSheet(){const t=G.why==='time';open(`<h2>${t?'时间到了':'心用完了'}</h2><p>还差 ${G.alive.size} 根就抽完了。</p>${G.cont?'':`<button class="big" data-a="more">${t?'再加 60 秒':'补一颗心，接着抽'}</button>`}<button class="big ${G.cont?'':'alt'}" data-a="again">重来一次</button><button class="big alt" data-a="album">看看图册</button>`,false)}
+function loseSheet(){const t=G.why==='time';open(`<h2>${t?'时间到了':'心用完了'}</h2><p>还差 ${G.alive.size} 根就抽完了。</p><button class="big" data-a="ask" data-w="${G.why}">${t?'时间加满，接着抽':'补满三颗心，接着抽'}</button><button class="big alt" data-a="again">重来一次</button><button class="big alt" data-a="album">看看图册</button>`,false)}
 
 /* ---------- 开始 ---------- */
 function boot(d){adopt(read()||d);mode();const c=S.cur&&Number.isInteger(S.cur.n)&&S.cur.n>0&&S.cur.n<=S.max?S.cur:null;start(c?c.n:S.max,c);
