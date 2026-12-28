@@ -12,9 +12,12 @@ const games={
  sew:{TITLE:'叠叠针线盒',DESC:'点没被压住的东西，凑齐三个一样的就收走。',BG:'#2f7f6d',ICON:svg('#2f7f6d',"<circle cx='12' cy='12' r='8' fill='#3d86dd'/><g fill='#fff'><circle cx='10' cy='10' r='1.300'/><circle cx='14' cy='10' r='1.300'/><circle cx='10' cy='14' r='1.300'/><circle cx='14' cy='14' r='1.300'/></g>")},
  tiles:{TITLE:'麻将对对收',DESC:'点没被压住、没被夹住的牌，凑成一样的两张就收走。',BG:'#7a3040',ICON:svg('#7a3040',"<rect x='6' y='4' width='12' height='16' rx='2.500' fill='#d99a2b'/><rect x='6' y='3.500' width='12' height='14.500' rx='2.500' fill='#fffaf0'/><circle cx='12' cy='10.700' r='3.800' fill='#c8362c'/><circle cx='12' cy='10.700' r='1.600' fill='#fffaf0'/>")}};
 const SONGS=new Function(rd('songs.js')+';return SONGS')(),band=k=>'const SONG='+JSON.stringify(SONGS[k])+';\n'+rd('band.js');
-// 女声：每个游戏一个 voice.mp3，由 voice.mjs 做好放在游戏的文件夹里，这里只把每句话的位置写进页面。v 跟着内容变，换了声音手机才不会用旧的
-const mp3=k=>fs.readFileSync(path.join(d,'../..',k,'voice.mp3')),TALK=JSON.parse(rd('voice.json')),voice=k=>'const VOICE='+JSON.stringify({v:createHash('sha256').update(mp3(k)).digest('hex').slice(0,8),...TALK[k]})+';\n'+rd('cheer.js');
-const carry=k=>{if(out!==path.join(d,'../..'))fs.writeFileSync(path.join(out,k,'voice.mp3'),mp3(k))}; // 打包到别处时，声音也带过去
+// 女声和独立音效包：每个游戏一个 voice.mp3，共用一个 ../games/sfx.mp3；这里只把每段的位置和版本哈希写进页面，换了声音手机才不会用旧的
+const mp3=k=>fs.readFileSync(path.join(d,'../..',k,'voice.mp3')),TALK=JSON.parse(rd('voice.json'));
+const sfxMp3=fs.readFileSync(path.join(d,'../../games/sfx.mp3')),SFX=JSON.parse(rd('sfx.json'));
+const sfxDef='const SFX='+JSON.stringify({v:createHash('sha256').update(sfxMp3).digest('hex').slice(0,8),...SFX})+';\n';
+const voice=k=>sfxDef+'const VOICE='+JSON.stringify({v:createHash('sha256').update(mp3(k)).digest('hex').slice(0,8),...TALK[k]})+';\n'+rd('cheer.js');
+const carry=k=>{if(out!==path.join(d,'../..')){fs.writeFileSync(path.join(out,k,'voice.mp3'),mp3(k));fs.mkdirSync(path.join(out,'games'),{recursive:true});fs.writeFileSync(path.join(out,'games/sfx.mp3'),sfxMp3)}}; // 打包到别处时，声音也带过去
 let bad=0;
 for(const[k,v]of Object.entries(games)){
   let h=rd('shell.html');v.JS=band(k)+voice(k)+rd('kit.js')+rd(k+'.js');for(const[a,b]of Object.entries(v))h=h.split('{{'+a+'}}').join(b);

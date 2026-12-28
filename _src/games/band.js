@@ -71,19 +71,22 @@ const Band=(()=>{
     s.connect(q);q.connect(v);v.connect(out);if(echo)v.connect(echo);s.start(t);s.stop(t+d+.02);
   }
   const INST={ // (放到哪, 几时, 频率, 多长, 多响, 滑音)
-    marimba(o,t,f,d,v){osc(o,wave('mar',[1,0,0,.2,0,0,0,0,0,.05]),f,t,.42,.15*v,{up:.003,wet:true})},
-    glass(o,t,f,d,v){osc(o,'sine',f,t,Math.max(.9,d*1.3),.1*v,{wet:true});osc(o,'sine',f*2.76,t,.3,.022*v)},
-    box(o,t,f,d,v){osc(o,'sine',f,t,1.3,.1*v,{up:.003,wet:true});osc(o,'sine',f*3,t,.4,.022*v,{up:.002});osc(o,'sine',f*5.4,t,.07,.012*v,{up:.002})},
+    marimba(o,t,f,d,v){osc(o,wave('mar',[1,.14,0,.18,0,0,0,0,0,.04]),f,t,.46,.15*v,{up:.003,lp:4200,wet:true})},
+    celesta(o,t,f,d,v){osc(o,'sine',f,t,Math.max(.7,d*1.4),.11*v,{up:.004,wet:true});osc(o,'sine',f*2,t,.32,.032*v,{up:.003});osc(o,'sine',f*3,t,.14,.012*v,{up:.002})},
+    kalimba(o,t,f,d,v){osc(o,wave('kal',[1,.22,.07,.04]),f,t,.55,.14*v,{up:.003,lp:3800,wet:true});osc(o,'sine',f*2.92,t,.09,.02*v,{up:.002})},
+    harp(o,t,f,d,v,sl){string(o,t,f,Math.max(.85,Math.min(1.8,d*1.8)),.24*v,sl)},
+    glass(o,t,f,d,v){osc(o,'sine',f,t,Math.max(.9,d*1.3),.1*v,{wet:true});osc(o,'sine',f*2.76,t,.28,.02*v)},
+    box(o,t,f,d,v){osc(o,'sine',f,t,1.3,.1*v,{up:.003,wet:true});osc(o,'sine',f*3,t,.38,.02*v,{up:.002});osc(o,'sine',f*5.4,t,.06,.01*v,{up:.002})},
     zheng(o,t,f,d,v,sl){string(o,t,f,Math.max(1,Math.min(2,d*2)),.3*v,sl)},strum(o,t,f,d,v){string(o,t,f,.9,.1*v)},
-    thumb(o,t,f,d,v){osc(o,wave('th',[1,.1,0,.03]),f,t,.5,.13*v,{up:.005,wet:true})},
-    pizz(o,t,f,d,v){osc(o,wave('pz',[1,.55,.3,.2,.1,.05]),f,t,.2,.13*v,{up:.003,wet:true})},
-    pluck(o,t,f,d,v){osc(o,wave('pz',[1,.55,.3,.2,.1,.05]),f,t,.3,.055*v,{up:.004})},
-    soft(o,t,f,d,v){osc(o,wave('sf',[1,.28,.08]),f,t,.5,.05*v,{up:.01})},
+    thumb(o,t,f,d,v){osc(o,wave('th',[1,.12,0,.03]),f,t,.52,.13*v,{up:.005,wet:true})},
+    pizz(o,t,f,d,v){osc(o,wave('pz',[1,.5,.26,.16,.08,.04]),f,t,.22,.13*v,{up:.003,lp:3400,wet:true})},
+    pluck(o,t,f,d,v){osc(o,wave('pz',[1,.5,.26,.16,.08,.04]),f,t,.3,.055*v,{up:.004,lp:3200})},
+    soft(o,t,f,d,v){osc(o,wave('sf',[1,.26,.07]),f,t,.52,.05*v,{up:.01})},
     bass(o,t,f,d,v){osc(o,wave('bs',[1,.62,.34,.14,.06]),f,t,Math.max(.3,Math.min(.7,d*1.2)),.12*v,{up:.006})},
     pad(o,t,f,d,v){for(const c of[-5,5])osc(o,'triangle',f,t,d*1.12,.0085*v,{up:d*.3,hold:d*.7,cents:c})},
     kick(o,t,f,d,v){osc(o,'sine',62,t,.12,.13*v,{from:170,in:.06,up:.002})},hat(o,t,f,d,v){hush(o,t,.035,7000,.028*v,'highpass')},
-    shake(o,t,f,d,v){hush(o,t,.06,5200,.045*v)},wood(o,t,f,d,v){osc(o,'sine',1020,t,.05,.05*v,{up:.001});osc(o,'sine',1610,t,.03,.022*v,{up:.001})},
-    drop(o,t,f,d,v){osc(o,'sine',1150,t,.07,.035*v,{from:560,in:.05,up:.004})},tick(o,t,f,d,v){osc(o,'sine',2350,t,.025,.02*v,{up:.001});hush(o,t,.015,4200,.02*v)}
+    shake(o,t,f,d,v){hush(o,t,.06,5200,.045*v)},wood(o,t,f,d,v){osc(o,'sine',920,t,.055,.048*v,{up:.001});osc(o,'sine',1420,t,.032,.02*v,{up:.001})},
+    drop(o,t,f,d,v){osc(o,'sine',1150,t,.07,.035*v,{from:560,in:.05,up:.004})},tick(o,t,f,d,v){osc(o,'sine',1950,t,.024,.018*v,{up:.001});hush(o,t,.014,3800,.018*v)}
   };
   function level(to,t,k){duck.gain.setTargetAtTime(to,t,k||.12)}
   function settle(){if(!mus)return;const t=a.currentTime;duck.gain.cancelScheduledValues(t);if(t<dipTo)level(low?.4:1,dipTo,.35);else level(low?.4:1,t,.2)}

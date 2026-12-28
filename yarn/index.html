@@ -681,19 +681,22 @@ const Band=(()=>{
     s.connect(q);q.connect(v);v.connect(out);if(echo)v.connect(echo);s.start(t);s.stop(t+d+.02);
   }
   const INST={ // (放到哪, 几时, 频率, 多长, 多响, 滑音)
-    marimba(o,t,f,d,v){osc(o,wave('mar',[1,0,0,.2,0,0,0,0,0,.05]),f,t,.42,.15*v,{up:.003,wet:true})},
-    glass(o,t,f,d,v){osc(o,'sine',f,t,Math.max(.9,d*1.3),.1*v,{wet:true});osc(o,'sine',f*2.76,t,.3,.022*v)},
-    box(o,t,f,d,v){osc(o,'sine',f,t,1.3,.1*v,{up:.003,wet:true});osc(o,'sine',f*3,t,.4,.022*v,{up:.002});osc(o,'sine',f*5.4,t,.07,.012*v,{up:.002})},
+    marimba(o,t,f,d,v){osc(o,wave('mar',[1,.14,0,.18,0,0,0,0,0,.04]),f,t,.46,.15*v,{up:.003,lp:4200,wet:true})},
+    celesta(o,t,f,d,v){osc(o,'sine',f,t,Math.max(.7,d*1.4),.11*v,{up:.004,wet:true});osc(o,'sine',f*2,t,.32,.032*v,{up:.003});osc(o,'sine',f*3,t,.14,.012*v,{up:.002})},
+    kalimba(o,t,f,d,v){osc(o,wave('kal',[1,.22,.07,.04]),f,t,.55,.14*v,{up:.003,lp:3800,wet:true});osc(o,'sine',f*2.92,t,.09,.02*v,{up:.002})},
+    harp(o,t,f,d,v,sl){string(o,t,f,Math.max(.85,Math.min(1.8,d*1.8)),.24*v,sl)},
+    glass(o,t,f,d,v){osc(o,'sine',f,t,Math.max(.9,d*1.3),.1*v,{wet:true});osc(o,'sine',f*2.76,t,.28,.02*v)},
+    box(o,t,f,d,v){osc(o,'sine',f,t,1.3,.1*v,{up:.003,wet:true});osc(o,'sine',f*3,t,.38,.02*v,{up:.002});osc(o,'sine',f*5.4,t,.06,.01*v,{up:.002})},
     zheng(o,t,f,d,v,sl){string(o,t,f,Math.max(1,Math.min(2,d*2)),.3*v,sl)},strum(o,t,f,d,v){string(o,t,f,.9,.1*v)},
-    thumb(o,t,f,d,v){osc(o,wave('th',[1,.1,0,.03]),f,t,.5,.13*v,{up:.005,wet:true})},
-    pizz(o,t,f,d,v){osc(o,wave('pz',[1,.55,.3,.2,.1,.05]),f,t,.2,.13*v,{up:.003,wet:true})},
-    pluck(o,t,f,d,v){osc(o,wave('pz',[1,.55,.3,.2,.1,.05]),f,t,.3,.055*v,{up:.004})},
-    soft(o,t,f,d,v){osc(o,wave('sf',[1,.28,.08]),f,t,.5,.05*v,{up:.01})},
+    thumb(o,t,f,d,v){osc(o,wave('th',[1,.12,0,.03]),f,t,.52,.13*v,{up:.005,wet:true})},
+    pizz(o,t,f,d,v){osc(o,wave('pz',[1,.5,.26,.16,.08,.04]),f,t,.22,.13*v,{up:.003,lp:3400,wet:true})},
+    pluck(o,t,f,d,v){osc(o,wave('pz',[1,.5,.26,.16,.08,.04]),f,t,.3,.055*v,{up:.004,lp:3200})},
+    soft(o,t,f,d,v){osc(o,wave('sf',[1,.26,.07]),f,t,.52,.05*v,{up:.01})},
     bass(o,t,f,d,v){osc(o,wave('bs',[1,.62,.34,.14,.06]),f,t,Math.max(.3,Math.min(.7,d*1.2)),.12*v,{up:.006})},
     pad(o,t,f,d,v){for(const c of[-5,5])osc(o,'triangle',f,t,d*1.12,.0085*v,{up:d*.3,hold:d*.7,cents:c})},
     kick(o,t,f,d,v){osc(o,'sine',62,t,.12,.13*v,{from:170,in:.06,up:.002})},hat(o,t,f,d,v){hush(o,t,.035,7000,.028*v,'highpass')},
-    shake(o,t,f,d,v){hush(o,t,.06,5200,.045*v)},wood(o,t,f,d,v){osc(o,'sine',1020,t,.05,.05*v,{up:.001});osc(o,'sine',1610,t,.03,.022*v,{up:.001})},
-    drop(o,t,f,d,v){osc(o,'sine',1150,t,.07,.035*v,{from:560,in:.05,up:.004})},tick(o,t,f,d,v){osc(o,'sine',2350,t,.025,.02*v,{up:.001});hush(o,t,.015,4200,.02*v)}
+    shake(o,t,f,d,v){hush(o,t,.06,5200,.045*v)},wood(o,t,f,d,v){osc(o,'sine',920,t,.055,.048*v,{up:.001});osc(o,'sine',1420,t,.032,.02*v,{up:.001})},
+    drop(o,t,f,d,v){osc(o,'sine',1150,t,.07,.035*v,{from:560,in:.05,up:.004})},tick(o,t,f,d,v){osc(o,'sine',1950,t,.024,.018*v,{up:.001});hush(o,t,.014,3800,.018*v)}
   };
   function level(to,t,k){duck.gain.setTargetAtTime(to,t,k||.12)}
   function settle(){if(!mus)return;const t=a.currentTime;duck.gain.cancelScheduledValues(t);if(t<dipTo)level(low?.4:1,dipTo,.35);else level(low?.4:1,t,.2)}
@@ -724,14 +727,29 @@ const Band=(()=>{
     pump,compile,get on(){return!!mus}
   };
 })();
-const VOICE={"v":"f0591cbe","first":0.1308,"at":[0.12,0.71,1.38,2.15,3.05,3.73,4.79,5.58,6.39,7.21,8.22,9.17,10.25,11.07,12.01,12.88,13.97,15.2,16.57,17.66,18.66,20.48,21.49],"len":[0.47,0.55,0.65,0.78,0.56,0.94,0.67,0.69,0.7,0.89,0.83,0.96,0.7,0.82,0.75,0.97,1.11,1.25,0.97,0.88,1.7,0.89,1.82],"g":{"a":[0,15],"b":[15,20],"w":[20,23]}};
-// ---- 女声和喝彩：五个游戏共用。VOICE 是 build.mjs 填的：每句话在 voice.mp3 的第几秒、多长，g 是分类（a 平常夸、b 连着做对、w 过关） ----
-// voice.mp3 进了游戏再悄悄下载，不拖慢打开；没下完、下不来就只有乐器和音效，照样能玩
-const Voice=(()=>{
-  let raw=null,buf=null,off=0,tries=0,busy=false,a=null,tried=null,line=[];const bag={};
-  function load(){if(raw||busy||tries>=5||typeof fetch!=='function')return;busy=true;tries++;fetch('voice.mp3?v='+VOICE.v).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>{raw=b;busy=false;open(a)}).catch(()=>{busy=false})} // 没下来的，下回要说话时再试
-  function open(c){ // 要等声音环境有了才能解开；中途换了新的声音环境就重来
+const SFX={"v":"0ddaaae7","first":0.1687,"clips":{"oink1":[0.14,0.21],"oink2":[0.49,0.21],"clack1":[0.84,0.24],"clack2":[1.22,0.22],"shuffle":[1.58,0.6],"meow":[2.32,0.52],"clap":[2.98,0.9],"pop":[4.02,0.015]}};
+const VOICE={"v":"b51e78de","first":0.1386,"at":[0.12,0.62,1.35,1.99,2.76,3.43,4.33,5,5.66,6.31,7.23,8.07,8.87,9.62,10.47,11.41,12.45,13.84,15.36,16.64,17.86,19.634,20.594],"len":[0.38,0.61,0.52,0.65,0.55,0.78,0.55,0.54,0.53,0.8,0.72,0.68,0.63,0.73,0.82,0.92,1.27,1.4,1.16,1.1,1.654,0.84,1.7],"g":{"a":[0,15],"b":[15,20],"w":[20,23]}};
+// ---- 女声、独立音效包和喝彩：五个游戏共用。VOICE 是 build.mjs 填的：每句话在 voice.mp3 的第几秒、多长，g 是分类（a 平常夸、b 连着做对、w 过关） ----
+// voice.mp3 和共享的 ../games/sfx.mp3 进了游戏再悄悄下载，不拖慢打开；没下完、下不来就用本地原声乐器合成兜底，照样能玩
+const Foley=(()=>{
+  let raw=null,buf=null,off=0,wait=0,gap=2000,busy=false,a=null,tried=null;
+  function load(){if(raw||busy||performance.now()<wait||typeof fetch!=='function'||typeof SFX==='undefined')return;busy=true;fetch('../games/sfx.mp3?v='+SFX.v).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>{raw=b;busy=false;open(a)}).catch(()=>{busy=false;wait=performance.now()+gap;gap=Math.min(gap*2,15000)})}
+  function open(c){
     a=c;if(buf||!raw||!a||tried===a)return;tried=a;
+    const ok=b=>{if(buf||!b)return;const s=b.getChannelData(0);let i=0;while(i<s.length&&Math.abs(s[i])<.04)i++;off=i/b.sampleRate-SFX.first;if(!(Math.abs(off)<.2))off=0;buf=b};
+    try{const p=a.decodeAudioData(raw.slice(0),ok,()=>{});if(p&&p.catch)p.catch(()=>{})}catch(e){}
+  }
+  return{load,open,get on(){return!!buf},
+    play(c,out,name,o){load();open(c);if(!buf||typeof SFX==='undefined'||!SFX.clips[name])return false;o=o||{};
+      try{const[st,d]=SFX.clips[name],t=c.currentTime+(o.at||0),s=c.createBufferSource(),v=c.createGain(),r=o.rate||1;
+        s.buffer=buf;s.playbackRate.setValueAtTime(r,t);v.gain.setValueAtTime(o.vol==null?.8:o.vol,t);s.connect(v);v.connect(out);s.start(t,Math.max(0,st+off-.008),d+.03);return true}catch(e){return false}}
+  };
+})();
+const Voice=(()=>{
+  let raw=null,buf=null,off=0,tries=0,wait=0,busy=false,a=null,tried=null,line=[];const bag={};
+  function load(){Foley.load();if(raw||busy||tries>=5&&performance.now()<wait||typeof fetch!=='function')return;busy=true;tries++;fetch('voice.mp3?v='+VOICE.v).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>{raw=b;busy=false;open(a)}).catch(()=>{busy=false;if(tries>=5)wait=performance.now()+15000})} // 没下来的，下回要说话时再试；连败多次后隔 15 秒再试
+  function open(c){ // 要等声音环境有了才能解开；中途换了新的声音环境就重来
+    Foley.open(c);a=c;if(buf||!raw||!a||tried===a)return;tried=a;
     const ok=b=>{if(buf||!b)return;const s=b.getChannelData(0);let i=0;while(i<s.length&&Math.abs(s[i])<.04)i++;off=i/b.sampleRate-VOICE.first;if(!(Math.abs(off)<.2))off=0;buf=b}; // 各家手机解出来的开头空白不一样长，拿第一声对齐
     try{const p=a.decodeAudioData(raw.slice(0),ok,()=>{});if(p&&p.catch)p.catch(()=>{})}catch(e){}
   }
@@ -742,28 +760,28 @@ const Voice=(()=>{
     stop(x){const l=x?line.filter(y=>y===x):line;line=x?line.filter(y=>y!==x):[];l.forEach(cut)}, // 收回一句（正说着就断在这儿）；不给就全收回
     say(c,out,k,at){load();open(c);if(!buf)return 0;                                      // 说第 k 句。前面的没说完就排队，不抢话；攒多了就说快点（最多快四分之一），一个不丢。返回这一句，说不了返回 0
       try{const n=c.currentTime,d=VOICE.len[k],s=c.createBufferSource(),v=c.createGain();line=line.filter(x=>x.c===c&&x.end>n-9);const t=line.reduce((m,x)=>Math.max(m,x.end+.06),n+at),r=1+Math.min(.25,Math.max(0,t-n-1)*.15),end=t+d/r;
-        s.buffer=buf;s.playbackRate.setValueAtTime(r,t);v.gain.setValueAtTime(VOICE.g?.75:1,t);s.connect(v);v.connect(out);s.start(t,Math.max(0,VOICE.at[k]+off-.01),d+.05);Band.dip(end-n,.45);const x={c,s,v,end};line.push(x);return x}catch(e){return 0}}, // 夸人的话比报牌名轻一点
+        s.buffer=buf;s.playbackRate.setValueAtTime(r,t);v.gain.setValueAtTime(VOICE.g?.72:1,t);s.connect(v);v.connect(out);s.start(t,Math.max(0,VOICE.at[k]+off-.01),d+.05);Band.dip(end-n,.45);const x={c,s,v,end};line.push(x);return x}catch(e){return 0}}, // 夸人的话比报牌名轻一点
     pick(g){const[x,y]=VOICE.g[g];let b=bag[g];if(!b||!b.length){const old=b&&b.last;b=bag[g]=[];for(let i=x;i<y;i++)b.splice(Math.floor(Math.random()*(b.length+1)),0,i);if(b[b.length-1]===old)b.unshift(b.pop())}return b.last=b.pop()} // 一轮里每句只说一次，换轮也不连着重复
   };
 })();
-// 做对一次夸一次：女声夸一句，跟一小段喝彩；刚说过没几秒就只来喝彩，不唠叨。喝彩轮着来，音高从 Band.tune 取，都在调上
-const Cheer=(tone,hiss,play,speak)=>{
-  const T=(k,lo)=>Band.tune(k,lo||72),S=(f,d,at,vol,to,type)=>tone(f,d,{at,vol,to,type:type||'sine'});
+// 做对一次夸一次：女声夸一句，跟一小段温润的原声乐器/音效素材喝彩；刚说过没几秒就只来喝彩，不唠叨。14 种喝彩全在和弦调上，告别刺耳电音
+const Cheer=(tone,hiss,play,speak,foley)=>{
+  const T=(k,lo)=>Band.tune(k,lo||72),S=(f,d,at,vol,to)=>tone(f,d,{at,vol,to,type:'sine'}),F=(n,o,alt)=>foley?foley(n,o,alt):alt&&alt();
   const ALL=[
-    (t,v)=>[0,1,2,3,4].forEach(i=>play('glass',T(i+1,74),{at:t+i*.045,vol:.75*v})),                                                 // 亮晶晶
-    (t,v)=>[0,.15,.3].forEach((b,i)=>[0,.011,.024].forEach(q=>hiss(.05,{at:t+b+q,f:1500+i*150,q:.9,vol:.3*v}))),                   // 啪啪啪，拍手
-    (t,v)=>{S(880,.12,t,.1*v,1400);S(1100,.2,t+.15,.1*v,1960)},                                                                    // 吹口哨
-    (t,v)=>{play('box',T(3,76),{at:t,vol:1.4*v});play('box',T(1,76),{at:t+.15,vol:1.4*v})},                                          // 叮咚
-    (t,v)=>[[0,0],[.1,0],[.2,2],[.32,3]].forEach(([q,k],i)=>{const f=T(k,60);tone(f,i>2?.26:.08,{at:t+q,vol:.075*v});tone(f*2,i>2?.22:.07,{at:t+q,type:'square',vol:.018*v})}), // 小喇叭
-    (t,v)=>{S(210,.1,t,.32*v,110);S(160,.12,t+.13,.34*v,80);hiss(.32,{at:t+.28,f:7000,q:.6,vol:.12*v})},                              // 咚咚——嚓
-    (t,v)=>[0,1,2,3,4,5,6].forEach(i=>play('thumb',T(i,62),{at:t+i*.035,vol:(.4+i*.07)*v})),                                       // 哗啦一串
-    (t,v)=>{S(190,.1,t,.24*v,560);S(560,.11,t+.1,.2*v,300);S(300,.14,t+.21,.15*v,620)},                                              // 弹簧 boing
-    (t,v)=>[0,1,2,3].forEach(i=>S(380+i*130,.06,t+i*.075,.17*v,760+i*240)),                                                       // 咕噜咕噜冒泡
-    (t,v)=>{tone(T(0,64),.15,{at:t,vol:.13*v,to:T(3,64)});tone(T(3,64),.24,{at:t+.17,vol:.12*v,to:T(2,64)})},                      // 呜——呼
-    (t,v)=>[0,1,2,3,4,5].forEach(i=>S(2637,.12,t+i*.05,(.055-i*.006)*v)),                                                          // 三角铁滚一串
-    (t,v)=>[0,.1,.2,.35].forEach((q,i)=>{play('wood',1,{at:t+q,vol:(i>2?4:2.6)*v});if(i>2)play('marimba',T(3,60),{at:t+q,vol:.9*v})}), // 嗒嗒嗒——咚
-    (t,v)=>[0,.11].forEach((q,i)=>{S(280+i*80,.05,t+q,.24*v,900+i*200);hiss(.02,{at:t+q,f:1300,vol:.12*v})}),                       // 啵、啵
-    (t,v)=>[0,2,3].forEach((k,i)=>play('pizz',T(k,64),{at:t+i*.09,vol:1.2*v}))                                                     // 蹦蹦跳跳
+    (t,v)=>[0,1,2,3,4].forEach(i=>play('glass',T(i+1,74),{at:t+i*.048,vol:.75*v})),                                                      // 0 水晶风铃
+    (t,v)=>F('clap',{at:t+.08,vol:.62*v},()=>[0,.13,.26].forEach((b,i)=>{hiss(.035,{at:t+b,f:1100+i*140,q:1.6,vol:.22*v});play('wood',1,{at:t+b,vol:1.6*v})})), // 1 暖心鼓掌（音效包优先）
+    (t,v)=>{S(T(2,74),.09,t,.09*v,T(4,74));S(T(3,74),.15,t+.11,.1*v,T(5,74))},                                                           // 2 轻快小鸟啾啾
+    (t,v)=>{play('box',T(3,76),{at:t,vol:1.25*v});play('celesta',T(1,76),{at:t+.14,vol:1.15*v})},                                        // 3 八音盒叮咚
+    (t,v)=>[[0,0],[.09,0],[.18,2],[.29,3]].forEach(([q,k],i)=>{play('kalimba',T(k,64),{at:t+q,vol:(i>2?1.2:.85)*v});if(i>2)play('celesta',T(k+2,72),{at:t+q,vol:.8*v})}), // 4 欢乐小号角（温润卡林巴）
+    (t,v)=>{S(185,.1,t,.24*v,105);play('wood',1,{at:t+.12,vol:2.4*v});hiss(.18,{at:t+.23,f:4200,q:1.1,vol:.08*v,up:.01})},               // 5 轻快小鼓点
+    (t,v)=>[0,1,2,3,4,5,6].forEach(i=>play('kalimba',T(i,64),{at:t+i*.038,vol:(.55+i*.08)*v})),                                          // 6 拇指琴滑音
+    (t,v)=>{play('marimba',T(0,62),{at:t,vol:.9*v});play('marimba',T(2,62),{at:t+.09,vol:1*v});S(T(3,64),.12,t+.18,.11*v,T(4,64))},      // 7 Q弹果冻跳
+    (t,v)=>[0,1,2,3].forEach(i=>{const f=T(i,67);S(f*.7,.07,t+i*.07,.13*v,f*1.15)}),                                                     // 8 晶莹小泡泡
+    (t,v)=>[0,1,2,3].forEach(i=>play('harp',T(i,64),{at:t+i*.055,d:.65,vol:(.85+i*.08)*v})),                                             // 9 竖琴琶音
+    (t,v)=>[0,2,4].forEach((k,i)=>play('celesta',T(k,74),{at:t+i*.06,vol:(1.05-i*.1)*v})),                                                // 10 星光钢片琴
+    (t,v)=>[0,.09,.18,.31].forEach((q,i)=>{play('wood',1,{at:t+q,vol:(i>2?3.2:2)*v});if(i>2)play('marimba',T(3,62),{at:t+q,vol:.95*v})}), // 11 嗒嗒嗒咚
+    (t,v)=>{F('pop',{at:t,vol:.7*v});[0,.11].forEach((q,i)=>{const f=T(i*2,64);S(f*.65,.06,t+q,.16*v,f*1.25);play('thumb',f,{at:t+q+.01,vol:.5*v})})}, // 12 清脆啵啵
+    (t,v)=>[0,2,3].forEach((k,i)=>{play('pizz',T(k,64),{at:t+i*.085,vol:1.1*v});if(i===2)play('celesta',T(4,72),{at:t+i*.085,vol:.75*v})}) // 13 拨弦蹦蹦跳
   ];
   let q=[],last=-1,chain=0,lastT=-1e9;
   const next=()=>{if(!q.length){for(let i=0;i<ALL.length;i++)q.splice(Math.floor(Math.random()*(q.length+1)),0,i);if(q[q.length-1]===last)q.unshift(q.pop())}return last=q.pop()};
@@ -792,23 +810,24 @@ function hiss(t,d,f0,f1,g){const a=audio();if(!a)return;if(!nz){nz=a.createBuffe
 function play(i,f,t=0,g=1,d=.3,slide){const a=audio();if(a)try{Band.voice(a,fxOut(a),i,a.currentTime+t,f,d,g,slide)}catch(e){}}
 // 抽走一根夸一次（女声和喝彩在 _src/games/cheer.js，跟音乐一起填进来），过关再夸一句大的
 function speak(k,at){const a=audio();return a?Voice.say(a,fxOut(a),k,at||0):0}
-const praise=Cheer((f,d,o={})=>tone(f,o.at||0,d,o.vol||.12,o.type,o.to),(d,o)=>hiss(o.at||0,d,o.f,o.to||o.f,o.vol),(i,f,o={})=>play(i,f,o.at||0,o.vol||1),speak);
+function foley(name,o,alt){const a=audio();if(!a)return;if(Array.isArray(name)){if(name.every(([n,p])=>Foley.play(a,fxOut(a),n,p)))return;if(o)o()}else if(!Foley.play(a,fxOut(a),name,o)&&alt)alt()}
+const praise=Cheer((f,d,o={})=>tone(f,o.at||0,d,o.vol||.12,o.type,o.to),(d,o)=>hiss(o.at||0,d,o.f,o.to||o.f,o.vol),(i,f,o={})=>play(i,f,o.at||0,o.vol||1,o.d),speak,foley);
 setTimeout(()=>{if(S.opt.sound)Voice.load()},900);
 const pitch=(n,up=0)=>{const i=clamp(6-Math.round(n/3),0,6)+up;return Band.tune(i>8?16-i:i,52)}; // 爬到第 8 个音就往回走，再高就刺耳了
 let tapN=0;
 const SC=[392,440,523,587,659,784,880,1047,1175,1319];
 const snd={pull(k,far,n){hiss(0,calm?.07:(Math.sqrt(196+184*far)-14)/92,600,2300,.13);play('zheng',pitch(n,Math.min(k,5)),0,.72,.6,true);if(k)play('thumb',pitch(n,Math.min(k,5)),Band.beat(),.6)},strum(n){play('zheng',pitch(n),0,.75,.5);play('zheng',pitch(n,2),.06,.4,.5)}, // 抽：拨弦往上一滑，连着抽越来越高，下个半拍应一声；strum：点线身，轻轻拨一下
- bump(){play('bass',Band.tune(0,40)*.97,0,2.4);play('bass',Band.tune(0,40)*1.03,.05,1.6);tone(150,0,.18,.3,'sine',62);hiss(0,.09,500,200,.25)},heart(){tone(330,.12,.18,.1);tone(247,.26,.3,.1)},hint(){tone(784,0,.14,.09);tone(1175,.09,.22,.09)},tick(){tone(1000,0,.05,.05,'square')},
- win(){Band.dip(1.3);[523,659,784,1047,1319].forEach((f,i)=>tone(f,i*.1,.4,.13))},lose(){Band.dip(1.2);[392,330,262].forEach((f,i)=>tone(f,i*.17,.4,.12))},tap(){play('marimba',Band.tune([0,2,1,3][tapN++%4],72),0,.7)},blank(k){play('pizz',Band.tune(k%9,67),0,.8)},
- meow(){tone(620,.12,.11,.07,'triangle',1050);tone(1050,.23,.2,.07,'triangle',700)},slide(){hiss(0,.2,1300,500,.15)},draw(){SC.forEach((f,i)=>tone(f*2,.05+i*.085,.12,.03,'sine'))}, // 猫高兴、弹窗上来、图案一格格画出来
- hum(){const b=Band.beat();Band.dip(b+.8,.5);[[0,.2,1,1.18],[.3,.3,1,.8]].forEach(([q,d,k,z])=>{const f=Band.tune(k,45,b+q);snort(b+q,d,f,f*z)})},
- oink(t=0){Band.dip(t+.7);snort(t,.17,125,210);snort(t+.24,.3,190,105)},gift(){Band.dip(.8);[784,988,1175,1568].forEach((f,i)=>tone(f,i*.07,.2,.13));snort(.36,.15,150,250)},
- jeer(){Band.dip(1.6);[392,330,440,392,330].forEach((f,i)=>tone(f,[0,.22,.44,.8,1.02][i],i===2?.3:.2,.09,'square'))}};
-function snort(at,d,f,to){const a=audio();if(!a)return; // 猪叫：闷在鼻子里的「哼」，两道圆圆的鼻音，抖得轻
+ bump(){play('bass',Band.tune(0,40)*.97,0,2.4);play('bass',Band.tune(0,40)*1.03,.05,1.6);tone(150,0,.18,.3,'sine',62);hiss(0,.09,500,200,.25)},heart(){play('marimba',330,.12,.75);play('marimba',247,.26,.7);tone(190,.26,.09,.1,'sine',145)},hint(){play('celesta',784,0,.85);play('glass',1175,.085,.95)},tick(){play('wood',1,0,1.2);tone(880,0,.035,.05,'sine')},
+ win(){Band.dip(1.4);[523,659,784,1047,1319].forEach((f,i)=>{play('harp',f,i*.08,.8,.9);play('celesta',Math.min(f*1.5,1760),.04+i*.08,.65)})},lose(){Band.dip(1.1);[440,392,330].forEach((f,i)=>{play('kalimba',f,i*.16,.85);play('soft',f/2,i*.16,.6)})},tap(){play('marimba',Band.tune([0,2,1,3][tapN++%4],72),0,.7)},blank(k){play('pizz',Band.tune(k%9,67),0,.8)},
+ meow(){foley('meow',{at:.12,vol:.78},()=>{tone(640,.12,.11,.1,'sine',840);tone(840,.22,.16,.09,'sine',560)})},slide(){hiss(0,.2,1300,500,.15)},draw(){SC.forEach((f,i)=>tone(f*2,.05+i*.085,.12,.03,'sine'))}, // 猫高兴、弹窗上来、图案一格格画出来
+ hum(){const b=Band.beat();Band.dip(b+.8,.5);foley([['oink1',{at:b,vol:.82}],['oink2',{at:b+.28,vol:.78}]],()=>[[0,.2,1,1.18],[.3,.3,1,.8]].forEach(([q,d,k,z])=>{const f=Band.tune(k,45,b+q);snort(b+q,d,f,f*z)}))},
+ oink(t=0){Band.dip(t+.75);foley([['oink1',{at:t,vol:.88}],['oink2',{at:t+.25,vol:.85}]],()=>{snort(t,.16,135,205);snort(t+.23,.26,185,115)})},gift(){Band.dip(.9);[0,1,2,3,4].forEach(i=>play('celesta',Band.tune(i,72),i*.065,.85));play('harp',Band.tune(4,60),.26,.85,.9);foley('oink1',{at:.34,vol:.82},()=>snort(.34,.15,150,230))},
+ jeer(){Band.dip(1.5);[392,330,440,392,330].forEach((f,i)=>{const at=[0,.21,.42,.76,.98][i];play('pizz',f,at,1.15);play('marimba',f,at,.72)})}};
+function snort(at,d,f,to){const a=audio();if(!a)return; // 离线兜底猪哼：柔和三角波共振，不再滋滋响
   const o=a.createOscillator(),m=a.createOscillator(),md=a.createGain(),am=a.createGain(),v=a.createGain(),t=a.currentTime+at;
-  o.type='sawtooth';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+d);m.type='sine';m.frequency.value=23;md.gain.value=.2;am.gain.value=.8;m.connect(md);md.connect(am.gain);o.connect(am);
-  [[330,2,1],[to>f?1050:820,4,.55]].forEach(([h,k,l])=>{const q=a.createBiquadFilter(),e=a.createGain();q.type='bandpass';q.frequency.setValueAtTime(h,t);q.Q.value=k;e.gain.value=l;am.connect(q);q.connect(e);e.connect(v)});
-  v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(.46,t+.035);v.gain.setValueAtTime(.46,t+Math.max(.036,d*.4));v.gain.exponentialRampToValueAtTime(.0001,t+d);
+  o.type='triangle';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+d);m.type='sine';m.frequency.value=26;md.gain.value=.18;am.gain.value=.82;m.connect(md);md.connect(am.gain);o.connect(am);
+  [[320,2.2,1],[to>f?950:740,3.5,.5]].forEach(([h,k,l])=>{const q=a.createBiquadFilter(),e=a.createGain();q.type='bandpass';q.frequency.setValueAtTime(h,t);q.Q.value=k;e.gain.value=l;am.connect(q);q.connect(e);e.connect(v)});
+  v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(.42,t+.03);v.gain.setValueAtTime(.42,t+Math.max(.032,d*.45));v.gain.exponentialRampToValueAtTime(.0001,t+d);
   v.connect(fxOut(a));o.start(t);m.start(t);o.stop(t+d+.03);m.stop(t+d+.03)}
 
 /* ---------- 震动 ----------

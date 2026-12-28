@@ -102,7 +102,7 @@ function call(k,at,v,up){
   else if(k===32)[0,.05,.11].forEach((q,i)=>{tone(2960+i*420,.12,{at:at+q,type:'sine',vol:.08*v});tone(4700+i*300,.06,{at:at+q,type:'sine',vol:.04*v})});
   else if(k===33){play('wood',1,{at,vol:5*v});tone(up?520:440,.07,{at,type:'sine',vol:.2*v})}
   else if(k<38)[0,2].forEach((q,i)=>play('box',Band.hz(FIVE[k-34+q+(up||0)]+12),{at:at+i*.07,vol:1.2*v}));
-  else yell(up?440:372,.17,{at,w:'ma',vol:.3*v,from:.86,to:.82});
+  else foley('meow',{at,vol:.78*v,rate:up?1.12:1},()=>{tone(up?760:640,.11,{at,type:'sine',to:up?980:840,vol:.11*v,up:.02});tone(up?980:840,.16,{at:at+.1,type:'sine',to:up?680:560,vol:.095*v,up:.015})})
 }
 function choose(i){
   if(over||done)return;const p=tilePos(T[i]),k=T[i].k;on[i]=false;glow=glow.includes(i)?glow.filter(g=>g!==i):[];
